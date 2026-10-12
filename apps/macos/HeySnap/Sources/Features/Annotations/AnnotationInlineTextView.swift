@@ -26,14 +26,7 @@ final class AnnotationInlineTextView: NSTextView {
 
     override func resetCursorRects() {
         super.resetCursorRects()
-        guard forwardsBorderMouseEvents else { return }
-        let x = textContainerInset.width, y = textContainerInset.height
-        for rect in [CGRect(x: 0, y: 0, width: bounds.width, height: y),
-                     CGRect(x: 0, y: bounds.maxY - y, width: bounds.width, height: y),
-                     CGRect(x: 0, y: y, width: x, height: max(0, bounds.height - 2 * y)),
-                     CGRect(x: bounds.maxX - x, y: y, width: x, height: max(0, bounds.height - 2 * y))] {
-            addCursorRect(rect, cursor: .editorMove)
-        }
+        if !bounds.isEmpty { addCursorRect(bounds, cursor: .iBeam) }
     }
 
     deinit {
@@ -108,7 +101,7 @@ final class AnnotationInlineTextView: NSTextView {
         let lineHeight = ceil(font.ascender - font.descender + font.leading)
         let caretWidth: CGFloat = 1.5
         let rect = CGRect(
-            x: bounds.midX - caretWidth / 2,
+            x: textContainerInset.width,
             y: textContainerInset.height,
             width: caretWidth,
             height: lineHeight

@@ -80,9 +80,36 @@ struct BasicAnnotationTests {
         precondition(AnnotationTextRenderer.boxSize(for: "A\nB", fontSize: 12).height > AnnotationTextRenderer.boxSize(for: "A", fontSize: 12).height)
         let reverse = AnnotationTextRenderer.fittedRect(from: CGPoint(x: 220, y: 150), to: CGPoint(x: 80, y: 60), text: "", fontSize: 12, within: bounds)
         precondition(reverse.minX == 80 && reverse.minY == 60, "Reverse text drags must use the normalized origin")
+        let edgeRect = CGRect(x: bounds.maxX - 10, y: bounds.maxY - 10, width: 29, height: 30)
+        let longText = String(repeating: "中文 Long text ", count: 40)
+        let overflowing = AnnotationTextRenderer.autosizedRect(edgeRect, text: longText, fontSize: 12, within: bounds)
+        precondition(overflowing.origin == edgeRect.origin && overflowing.width > bounds.width, "Typing must grow rightward beyond the page without moving the anchor")
+        let multiline = AnnotationTextRenderer.autosizedRect(overflowing, text: "Wide first line\n短\n", fontSize: 12, within: bounds)
+        precondition(multiline.origin == edgeRect.origin && multiline.width < overflowing.width)
+        precondition(multiline.height > AnnotationTextRenderer.boxSize(for: "Wide first line\n短", fontSize: 12).height, "Return must immediately add room for the empty last line")
+        precondition(multiline.size == AnnotationTextRenderer.boxSize(for: "Wide first line\n短\n", fontSize: 12))
+        let overlayMultiline = AnnotationTextRenderer.autosizedRect(edgeRect, text: "A\nB\nC", fontSize: 12, within: bounds, isFlipped: false)
+        precondition(overlayMultiline.minX == edgeRect.minX && overlayMultiline.maxY == edgeRect.maxY, "Overlay must keep its visual top-left anchor while growing downward")
+        let clicked = AnnotationTextRenderer.fittedRect(from: edgeRect.origin, to: edgeRect.origin, text: longText, fontSize: 12, within: bounds)
+        precondition(clicked.minX + 14 == edgeRect.minX && clicked.width > bounds.width)
+        for scale: CGFloat in [1, 2] {
+            for flipped in [false, true] {
+                let click = CGPoint(x: 200, y: 160)
+                let empty = AnnotationTextRenderer.fittedRect(from: click, to: click, text: "", fontSize: 12,
+                                                              within: bounds, scale: scale, isFlipped: flipped)
+                let caretHeight = AnnotationTextRenderer.lineHeight(for: AnnotationTextRenderer.font(size: 12, scale: scale))
+                let caretX = empty.minX + 14 * scale
+                let caretY = flipped ? empty.minY + 8 * scale + caretHeight / 2 : empty.maxY - 8 * scale - caretHeight / 2
+                precondition(abs(caretX - click.x) < 0.001 && abs(caretY - click.y) < 0.001, "Click must place the caret center directly under the pointer in both canvases and at Retina scale")
+                let typed = AnnotationTextRenderer.autosizedRect(empty, text: "A long line\nSecond line", fontSize: 12,
+                                                                within: bounds, scale: scale, isFlipped: flipped)
+                precondition(typed.minX == empty.minX && (flipped ? typed.minY == empty.minY : typed.maxY == empty.maxY), "Typing after click must preserve the initial text origin")
+            }
+        }
+        precondition(AnnotationTextRenderer.paragraph().alignment == .left)
         let textBar = CGRect(x: 0, y: 0, width: 330, height: 76)
         precondition(QuickMarkupPropertyBarLayout.textStyle(at: CGPoint(x: 48, y: 19), in: textBar) == false)
-        precondition(QuickMarkupPropertyBarLayout.textStyle(at: CGPoint(x: 132, y: 19), in: textBar) == true)
+        precondition(QuickMarkupPropertyBarLayout.textStyle(at: CGPoint(x: 240, y: 19), in: textBar) == true)
         precondition(QuickMarkupPropertyBarLayout.textStyle(at: CGPoint(x: 48, y: 60), in: textBar) == nil)
 
         let input = AnnotationInlineTextView(frame: rect)
@@ -92,6 +119,18 @@ struct BasicAnnotationTests {
         AnnotationTextRenderer.configure(input, color: filled.color, fillColor: filled.textFillColor, fontSize: 12)
         input.insertText("中文 Text", replacementRange: NSRange(location: 0, length: 0))
         precondition(input.string == "中文 Text" && updates > 0, "Shared text input must publish live layout changes")
+        input.string = longText
+        AnnotationTextRenderer.configure(input, color: filled.color, fillColor: filled.textFillColor, fontSize: 12)
+        precondition(input.alignment == .left && !input.isHorizontallyResizable && !input.isVerticallyResizable)
+        let manager = input.layoutManager!, container = input.textContainer!
+        manager.ensureLayout(for: container)
+        var lineCount = 0
+        manager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: manager.numberOfGlyphs)) { _, _, _, _, _ in lineCount += 1 }
+        precondition(lineCount == 1, "A long line must never wrap at the input frame or page boundary")
+        input.setSelectedRange(NSRange(location: (input.string as NSString).length, length: 0))
+        input.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        precondition(input.string.hasSuffix("\n"), "Return inserts a user-controlled line break")
+        input.string = "中文 Text"
         input.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
         precondition(cancelled, "Escape must route to canceling the text edit")
         precondition(input.selectionRingLayer.superlayer != nil)

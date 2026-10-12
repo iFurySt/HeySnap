@@ -263,8 +263,9 @@ private struct EditorPreferences: Codable {
     var arrowStyle: String = "single"
     var arrowCurved: Bool = false
     var textFontSize: CGFloat = AnnotationDefaults.textFontSize
-    var textFilled: Bool = false
-    var textColorHex: String = AnnotationDefaults.colorHex
+    var textFilled: Bool = true
+    var contentSizedTextVersion: Int? = 1
+    var textColorHex: String = "#FFFFFF"
     var textFillColorHex: String = AnnotationDefaults.colorHex
 }
 
@@ -283,7 +284,14 @@ private enum EditorPreferencesStore {
     static func load() -> EditorPreferences {
         do {
             let data = try Data(contentsOf: fileURL)
-            return try JSONDecoder().decode(EditorPreferences.self, from: data)
+            var preferences = try JSONDecoder().decode(EditorPreferences.self, from: data)
+            if preferences.contentSizedTextVersion == nil {
+                preferences.textFilled = true
+                preferences.textColorHex = "#FFFFFF"
+                preferences.contentSizedTextVersion = 1
+                save(preferences)
+            }
+            return preferences
         } catch {
             return EditorPreferences()
         }
@@ -1770,7 +1778,9 @@ private final class ScreenshotEditorView: NSView, NSTextViewDelegate {
     private var colorPickPreviousColor: NSColor?
     private var colorPickCurrentColor: NSColor?
     private var trackingArea: NSTrackingArea?
-    private var activeTextAnnotationID: UUID?
+    private var activeTextAnnotationID: UUID? {
+        didSet { window?.invalidateCursorRects(for: self) }
+    }
     private var activeTextEditor: AnnotationInlineTextView?
     private var activeTextEditorInitialState: EditorDocumentState?
     private var suppressTextInsertionOnMouseUp = false
@@ -2180,7 +2190,7 @@ private final class ScreenshotEditorView: NSView, NSTextViewDelegate {
         editor.textContainer?.heightTracksTextView = false
         editor.textContainer?.containerSize = NSSize(
             width: CGFloat.greatestFiniteMagnitude,
-            height: max(editor.bounds.height, 1)
+            height: CGFloat.greatestFiniteMagnitude
         )
     }
 
@@ -2251,7 +2261,7 @@ private final class ScreenshotEditorView: NSView, NSTextViewDelegate {
         } else if let id = selectedAnnotationID,
                   let annotation = annotations.first(where: { $0.id == id }),
                   case .text = annotation.kind {
-            addCursor(annotation.rect, .editorMove)
+            addCursor(annotation.rect, activeTextAnnotationID == annotation.id ? .iBeam : .editorMove)
         } else if let id = selectedAnnotationID,
                   let annotation = annotations.first(where: { $0.id == id }),
                   annotation.isResizableShape {
@@ -2275,6 +2285,9 @@ private final class ScreenshotEditorView: NSView, NSTextViewDelegate {
             addShapeStrokeCursorRects(for: annotation, addCursor: addCursor)
         }
         for annotation in annotations where annotation.id != selectedAnnotationID {
+            if case .text = annotation.kind {
+                addCursor(annotation.rect, .editorMove)
+            }
             if case .line(let control) = annotation.kind {
                 addLineCursorRects(for: annotation, control: control, addCursor: addCursor)
             }
@@ -3123,6 +3136,7 @@ private final class ScreenshotEditorView: NSView, NSTextViewDelegate {
         addSubview(editor)
         updateTextEditorSelectionRing(editor, annotation: annotation)
         window?.makeFirstResponder(editor)
+        NSCursor.iBeam.set()
         if selectAll {
             editor.setSelectedRange(NSRange(location: 0, length: (editor.string as NSString).length))
         } else {
@@ -3206,6 +3220,7 @@ private final class ScreenshotEditorView: NSView, NSTextViewDelegate {
         activeTextAnnotationID = nil
         activeTextEditorInitialState = nil
         window?.makeFirstResponder(self)
+        NSCursor.arrow.set()
     }
 
     private func drawMosaic(in rect: CGRect) {

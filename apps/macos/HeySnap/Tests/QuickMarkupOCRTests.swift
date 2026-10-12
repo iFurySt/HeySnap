@@ -31,6 +31,26 @@ import AppKit
             session.handleMouseDown(globalPoint: point)
             session.handleMouseUp(globalPoint: point)
         }
+        let textSession = makeSession()
+        textSession.start()
+        try clickOCR(textSession, kind: .text)
+        let textOrigin = CGPoint(x: source.minX + 240, y: source.minY + 180)
+        textSession.handleMouseDown(globalPoint: textOrigin)
+        textSession.handleMouseUp(globalPoint: textOrigin)
+        let textInput = NSApp.windows.compactMap { $0.contentView }.flatMap { $0.subviews }.compactMap { $0 as? AnnotationInlineTextView }.first!
+        textInput.insertText("Cursor text", replacementRange: NSRange(location: 0, length: 0))
+        let screen = NSScreen.main!.frame
+        guard let activeText = textSession.activeTextAnnotation(in: screen) else { throw failure("Text editing must begin") }
+        let textPoint = CGPoint(x: screen.minX + activeText.rect.midX, y: screen.minY + activeText.rect.midY)
+        try check(textSession.cursor(at: textPoint) === NSCursor.iBeam, "Editing text must use I-beam instead of the move cursor")
+        textSession.handleMouseDown(globalPoint: CGPoint(x: source.minX + 450, y: source.minY + 280))
+        textSession.handleMouseUp(globalPoint: CGPoint(x: source.minX + 450, y: source.minY + 280))
+        try check(textSession.cursor(at: textPoint) === NSCursor.editorMove, "Clicking outside must restore the text hover move cursor")
+        textSession.handleMouseDown(globalPoint: textPoint, clickCount: 2)
+        textSession.handleMouseUp(globalPoint: textPoint)
+        try check(textSession.cursor(at: textPoint) === NSCursor.iBeam, "Double-click editing must immediately restore the I-beam")
+        textSession.cancel()
+        outcome = nil
         board.setString("Keep existing text", forType: .string)
         let recognized = makeSession()
         try clickOCR(recognized)
@@ -80,7 +100,7 @@ import AppKit
         try check(outcome == nil && scrolling.activeGlobalRect != nil, "Failed long-image OCR must retain capture")
         try clickOCR(scrolling, kind: .editor)
         guard case .editRegion(_, .some) = outcome else { throw failure("Failed OCR must leave Editor available on the cached capture") }
-        print("Quick markup OCR passed: icon order, real Vision/frozen crop, copy-and-exit, empty/error stay open, cancelled result ignored.")
+        print("Quick markup passed: text editing/exit/re-entry cursors, OCR icon order, real Vision/frozen crop, copy-and-exit, empty/error stay open, cancelled result ignored.")
     }
     static func failure(_ message: String) -> NSError { NSError(domain: "QuickMarkupOCRTests", code: 1, userInfo: [NSLocalizedDescriptionKey: message]) }
     static func check(_ value: Bool, _ message: String) throws { if !value { throw failure(message) } }

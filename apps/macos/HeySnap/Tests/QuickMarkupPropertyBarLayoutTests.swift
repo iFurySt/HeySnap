@@ -17,6 +17,12 @@ struct QuickMarkupPropertyBarLayoutTests {
         let textLayout = QuickMarkupPropertyBarLayout(sizeCount: 4)
         precondition(textLayout.sizeIndex(at: CGPoint(x: 308, y: 21), in: CGRect(origin: .zero, size: textLayout.size)) == 3, "Text must retain its fourth font size")
 
+        let textBar = CGRect(x: 8, y: 8, width: 330, height: 76)
+        for filled in [false, true] {
+            let cell = QuickMarkupPropertyBarLayout.textStyleRect(filled: filled, in: textBar)
+            precondition(QuickMarkupPropertyBarLayout.textStyle(at: CGPoint(x: cell.midX, y: cell.midY), in: textBar) == filled)
+            precondition(QuickMarkupPropertyBarLayout.textStyle(at: CGPoint(x: cell.midX, y: textBar.maxY - 10), in: textBar) == nil)
+        }
         let center = CGPoint(x: bar.minX + 14, y: bar.midY)
         let check = QuickMarkupPropertyBarIcons.colorCheckmark(centeredAt: center)
         precondition(abs(check.bounds.midX - center.x) < 0.001 && abs(check.bounds.midY - center.y) < 0.001, "Checkmark must be centered on both axes")
@@ -45,6 +51,18 @@ struct QuickMarkupPropertyBarLayoutTests {
         NSGraphicsContext.restoreGraphicsState()
         if CommandLine.arguments.count > 1 {
             try bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
+        }
+        if CommandLine.arguments.count > 1 {
+            let preview = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 346, pixelsHigh: 100, bitsPerSample: 8,
+                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: preview)
+            NSColor.windowBackgroundColor.setFill(); CGRect(x: 0, y: 0, width: 346, height: 100).fill()
+            QuickMarkupTextStyleRenderer.draw(in: CGRect(x: 8, y: 55, width: 330, height: 38), filled: true)
+            QuickMarkupTextStyleRenderer.draw(in: CGRect(x: 8, y: 9, width: 330, height: 38), filled: false, hovering: true)
+            NSGraphicsContext.restoreGraphicsState()
+            let destination = URL(fileURLWithPath: CommandLine.arguments[1]).deletingLastPathComponent().appendingPathComponent("preview-text-styles.png")
+            try preview.representation(using: .png, properties: [:])!.write(to: destination)
         }
         print("Quick markup controls passed: three size hit boxes, no phantom size, four text sizes, smaller centered checkmark.")
     }

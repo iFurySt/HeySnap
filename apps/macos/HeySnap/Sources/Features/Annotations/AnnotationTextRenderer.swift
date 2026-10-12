@@ -10,32 +10,43 @@ enum AnnotationTextRenderer {
 
     static func paragraph() -> NSParagraphStyle {
         let style = NSMutableParagraphStyle()
-        style.alignment = .center
+        style.alignment = .left
         return style
     }
 
     static func boxSize(for text: String, fontSize: CGFloat, scale: CGFloat = 1) -> CGSize {
         let font = font(size: fontSize, scale: scale)
-        let measured = (text.isEmpty ? " " : text).boundingRect(
+        // Measure explicit lines independently: neither the image nor a dragged box
+        // supplies a wrap width. Keep trailing spaces and a newly inserted blank line.
+        let lines = text.components(separatedBy: "\n")
+        let width = lines.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        let layoutText = text.isEmpty || text.hasSuffix("\n") ? text + " " : text
+        let measured = layoutText.boundingRect(
             with: CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font, .paragraphStyle: paragraph()]).size
-        return CGSize(width: max(96 * scale, ceil(measured.width) + 28 * scale), height: max(lineHeight(for: font), ceil(measured.height)) + 16 * scale)
+        return CGSize(width: max(1 * scale, ceil(width)) + 28 * scale,
+                      height: max(lineHeight(for: font), ceil(measured.height)) + 16 * scale)
     }
 
-    static func fittedRect(from start: CGPoint, to end: CGPoint, text: String, fontSize: CGFloat, within bounds: CGRect, scale: CGFloat = 1) -> CGRect {
+    static func fittedRect(from start: CGPoint, to end: CGPoint, text: String, fontSize: CGFloat, within bounds: CGRect, scale: CGFloat = 1, isFlipped: Bool = true) -> CGRect {
         let raw = AnnotationShapeGeometry.normalized(from: start, to: end)
-        let minimum = boxSize(for: text, fontSize: fontSize, scale: scale)
         let dragged = raw.width >= 4 * scale || raw.height >= 4 * scale
-        let origin = dragged ? raw.origin : start
-        let width = min(max(dragged ? raw.width : minimum.width, minimum.width), bounds.width)
-        let height = min(max(dragged ? raw.height : minimum.height, minimum.height), bounds.height)
-        return CGRect(x: min(max(origin.x, bounds.minX), bounds.maxX - width), y: min(max(origin.y, bounds.minY), bounds.maxY - height), width: width, height: height)
+        let anchor = dragged ? CGPoint(x: raw.minX, y: isFlipped ? raw.minY : raw.maxY) : start
+        let size = boxSize(for: text, fontSize: fontSize, scale: scale)
+        if dragged {
+            return CGRect(x: anchor.x, y: isFlipped ? anchor.y : anchor.y - size.height, width: size.width, height: size.height)
+        }
+        // A click places the insertion point, not the padded box's corner.
+        // Align the first line's caret center to the click in either coordinate system.
+        let caretCenterFromTop = 8 * scale + lineHeight(for: font(size: fontSize, scale: scale)) / 2
+        return CGRect(x: start.x - 14 * scale,
+                      y: isFlipped ? start.y - caretCenterFromTop : start.y + caretCenterFromTop - size.height,
+                      width: size.width, height: size.height)
     }
 
-    static func autosizedRect(_ old: CGRect, text: String, fontSize: CGFloat, within bounds: CGRect, scale: CGFloat = 1) -> CGRect {
+    static func autosizedRect(_ old: CGRect, text: String, fontSize: CGFloat, within bounds: CGRect, scale: CGFloat = 1, isFlipped: Bool = true) -> CGRect {
         let size = boxSize(for: text, fontSize: fontSize, scale: scale)
-        let width = min(size.width, bounds.width), height = min(size.height, bounds.height)
-        return CGRect(x: min(max(old.minX, bounds.minX), bounds.maxX - width), y: min(max(old.minY, bounds.minY), bounds.maxY - height), width: width, height: height)
+        return CGRect(x: old.minX, y: isFlipped ? old.minY : old.maxY - size.height, width: size.width, height: size.height)
     }
 
     static func style(filled: Bool, color: NSColor, fillColor: NSColor) -> (color: NSColor, fill: NSColor) {
@@ -65,8 +76,12 @@ enum AnnotationTextRenderer {
     static func configure(_ editor: AnnotationInlineTextView, color: NSColor, fillColor: NSColor, fontSize: CGFloat, scale: CGFloat = 1, magnification: CGFloat = 1) {
         let font = font(size: fontSize, scale: scale)
         let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: paragraph()]
+        editor.minSize = .zero
+        editor.maxSize = CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        editor.isHorizontallyResizable = false
+        editor.isVerticallyResizable = false
         editor.font = font
-        editor.alignment = .center
+        editor.alignment = .left
         editor.textColor = color
         editor.insertionPointColor = color
         editor.customCaretColor = color
@@ -76,7 +91,7 @@ enum AnnotationTextRenderer {
         editor.textContainer?.lineFragmentPadding = 0
         editor.textContainer?.widthTracksTextView = false
         editor.textContainer?.heightTracksTextView = false
-        editor.textContainer?.containerSize = CGSize(width: CGFloat.greatestFiniteMagnitude, height: max(editor.bounds.height, 1))
+        editor.textContainer?.containerSize = CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         editor.wantsLayer = true
         editor.layer?.cornerRadius = 8 * scale
         editor.layer?.borderWidth = 0

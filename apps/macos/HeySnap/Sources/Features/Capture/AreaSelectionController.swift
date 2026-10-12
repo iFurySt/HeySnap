@@ -125,12 +125,13 @@ final class AreaSelectionSession {
     private var markupTool: OverlayMarkupTool = .select
     private var propertyTool: OverlayMarkupTool?
     private var hoveredPropertyIndex: Int?
+    private var hoveredTextStyle: Bool?
     private var currentMarkupColor: NSColor = AnnotationDefaults.color
     private var currentMarkupAnnotationColor: NSColor = AnnotationDefaults.color
-    private var currentMarkupTextColor: NSColor = AnnotationDefaults.color
+    private var currentMarkupTextColor: NSColor = .white
     private var currentMarkupLineWidth: CGFloat = AnnotationDefaults.lineWidth
     private var currentMarkupFontSize: CGFloat = AnnotationDefaults.textFontSize
-    private var currentMarkupTextFillColor: NSColor = .clear
+    private var currentMarkupTextFillColor: NSColor = AnnotationDefaults.color
     private var isConstrainedDrawing = false
     private var currentMosaicIntensity: CGFloat = 0.5
     private var currentHighlightOpacity: CGFloat = 0.5
@@ -260,6 +261,8 @@ final class AreaSelectionSession {
     var currentPropertyColor: NSColor {
         currentMarkupColor
     }
+
+    var currentTextStyleHover: Bool? { hoveredTextStyle }
 
     var currentPropertyHoverIndex: Int? {
         hoveredPropertyIndex
@@ -914,8 +917,10 @@ final class AreaSelectionSession {
 
     private func updatePropertyHover(at point: CGPoint) {
         let oldValue = hoveredPropertyIndex
+        let oldTextStyle = hoveredTextStyle
+        hoveredTextStyle = propertyTool == .text ? propertyBarRectGlobal().flatMap { QuickMarkupPropertyBarLayout.textStyle(at: point, in: $0) } : nil
         defer {
-            if oldValue != hoveredPropertyIndex {
+            if oldValue != hoveredPropertyIndex || oldTextStyle != hoveredTextStyle {
                 refreshOverlays()
             }
         }
@@ -1235,7 +1240,7 @@ final class AreaSelectionSession {
         guard let index = markupAnnotations.firstIndex(where: { $0.id == id }) else { return }
         let annotation = markupAnnotations[index]
         let bounds = markupRect ?? annotation.rect
-        let rect = AnnotationTextRenderer.autosizedRect(annotation.rect, text: annotation.text, fontSize: annotation.fontSize, within: bounds)
+        let rect = AnnotationTextRenderer.autosizedRect(annotation.rect, text: annotation.text, fontSize: annotation.fontSize, within: bounds, isFlipped: false)
         markupAnnotations[index] = annotation.updatingTextRect(rect)
     }
 
@@ -1247,7 +1252,7 @@ final class AreaSelectionSession {
         let origin: CGPoint
         let annotationEnd: CGPoint
         if tool == .text {
-            let rect = AnnotationTextRenderer.fittedRect(from: start, to: end, text: "", fontSize: currentMarkupFontSize, within: markupRect ?? CGRect(origin: start, size: CGSize(width: 120, height: 60)))
+            let rect = AnnotationTextRenderer.fittedRect(from: start, to: end, text: "", fontSize: currentMarkupFontSize, within: markupRect ?? CGRect(origin: start, size: CGSize(width: 120, height: 60)), isFlipped: false)
             origin = rect.origin
             annotationEnd = CGPoint(x: rect.maxX, y: rect.maxY)
         } else if tool == .rectangle || tool == .oval {
@@ -1393,6 +1398,12 @@ final class AreaSelectionSession {
 
         if let propertyBarRect = propertyBarRectGlobal(), propertyBarRect.contains(point) {
             return .pointingHand
+        }
+
+        if let id = activeTextAnnotationID,
+           let annotation = markupAnnotations.first(where: { $0.id == id }),
+           annotation.rect.contains(point) {
+            return .iBeam
         }
 
         if let hit = hitAnnotationHandle(at: point) {
@@ -1679,6 +1690,7 @@ private final class AreaSelectionView: NSView, NSTextViewDelegate {
         addSubview(editor)
         activeTextEditor = editor
         window?.makeFirstResponder(editor)
+        NSCursor.iBeam.set()
         editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
     }
 
@@ -2097,15 +2109,8 @@ private final class AreaSelectionView: NSView, NSTextViewDelegate {
     }
 
     private func drawTextStyleButtons(in rect: CGRect) {
-        for (filled, label) in [(false, "Normal"), (true, "Filled")] {
-            let button = QuickMarkupPropertyBarLayout.textStyleRect(filled: filled, in: rect)
-            let selected = session?.currentPropertyTextFilled == filled
-            (selected ? NSColor.controlAccentColor.withAlphaComponent(0.18) : NSColor.labelColor.withAlphaComponent(0.06)).setFill()
-            NSBezierPath(roundedRect: button, xRadius: 6, yRadius: 6).fill()
-            let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: NSColor.labelColor]
-            let size = (label as NSString).size(withAttributes: attributes)
-            (label as NSString).draw(at: CGPoint(x: button.midX - size.width / 2, y: button.midY - size.height / 2), withAttributes: attributes)
-        }
+        QuickMarkupTextStyleRenderer.draw(in: rect, filled: session?.currentPropertyTextFilled ?? true,
+                                         hovering: session?.currentTextStyleHover)
     }
 
     private func centeredParagraphStyle() -> NSParagraphStyle {
