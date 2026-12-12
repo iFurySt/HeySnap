@@ -9,3 +9,12 @@ swiftc \
   "${repo_root}/apps/macos/HeySnap/Tests/QuickMarkupPropertyBarLayoutTests.swift" \
   -o "${check_dir}/check"
 "${check_dir}/check" "${check_dir}/preview.png"
+
+sources=()
+while IFS= read -r source; do sources+=("${source}"); done < <(find "${repo_root}/packages/HeySnapCore/Sources" -name '*.swift' -print)
+swiftc "${sources[@]}" \
+  "${repo_root}"/apps/macos/HeySnap/Sources/Features/Annotations/*.swift \
+  "${repo_root}"/apps/macos/HeySnap/Sources/Features/Capture/*.swift \
+  "${repo_root}/apps/macos/HeySnap/Tests/QuickMarkupDeletionTests.swift" \
+  -o "${check_dir}/deletion"
+"${check_dir}/deletion"

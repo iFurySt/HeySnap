@@ -1157,6 +1157,17 @@ final class AreaSelectionSession {
         redoStack.removeAll()
     }
 
+    func deleteSelectedMarkupAnnotation() {
+        guard !scrollingModeEnabled, activeTextAnnotationID == nil,
+              let selectedMarkupAnnotationID,
+              let index = markupAnnotations.firstIndex(where: { $0.id == selectedMarkupAnnotationID }) else { return }
+        pushUndoSnapshot()
+        markupAnnotations.remove(at: index)
+        self.selectedMarkupAnnotationID = nil
+        refreshOverlays()
+        refreshCursor(globalPoint: NSEvent.mouseLocation)
+    }
+
     func undoMarkup() {
         guard let snapshot = undoStack.popLast() else { return }
         redoStack.append(currentSnapshot())
@@ -1772,6 +1783,11 @@ private final class AreaSelectionView: NSView, NSTextViewDelegate {
     }
 
     override func keyDown(with event: NSEvent) {
+        if session?.isInMarkupMode == true,
+           event.keyCode == kVK_Delete || event.keyCode == kVK_ForwardDelete {
+            session?.deleteSelectedMarkupAnnotation()
+            return
+        }
         if session?.isInMarkupMode == true,
            event.keyCode == kVK_ANSI_Z,
            event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command) {

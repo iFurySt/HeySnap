@@ -24,6 +24,7 @@ HeySnap 当前的界面由 `apps/macos/HeySnap/` 下的原生 macOS SwiftUI Pref
 - 工具按钮使用 SF Symbol 图标和 tooltip，避免在工具栏里堆长文案；画布内只显示图片与用户编辑对象。
 - 当前编辑器是 AppKit 自绘 canvas，支持选择/移动、带 start/control/end 三锚点的曲线箭头、文字、矩形、圆形、直线、高亮、马赛克遮挡、裁切、撤销/重做、复制和保存。
 - 矩形、圆圈、直线、箭头和文字的几何、绘制及文本输入优先复用 `Features/Annotations/`；Editor 与 quick markup 只适配自己的窗口、模型和坐标。不要把标注对象状态塞进 capture backend。快速标注文字支持 Normal/Filled，预览、输入与导出共用 Editor 的默认字号、字体、自动尺寸和圆角背景规则。
+- 快速标注和独立编辑器都支持用 Delete（⌫）或向前删除（Fn+Delete，⌦）移除当前选中的标注，可撤销、重做。编辑文字时，删除键只作用于文本内容。
 
 ## 快速截图
 

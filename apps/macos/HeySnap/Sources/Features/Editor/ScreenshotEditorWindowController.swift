@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import CoreGraphics
 import QuartzCore
 import SwiftUI
@@ -2720,7 +2721,8 @@ private final class ScreenshotEditorView: NSView, NSTextViewDelegate {
             return
         }
 
-        if event.keyCode == 51, let selectedAnnotationID {
+        if event.keyCode == kVK_Delete || event.keyCode == kVK_ForwardDelete,
+           activeTextAnnotationID == nil, let selectedAnnotationID {
             let previousState = EditorDocumentState(image: baseImage, annotations: annotations)
             annotations.removeAll { $0.id == selectedAnnotationID }
             self.selectedAnnotationID = nil
