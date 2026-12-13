@@ -222,6 +222,8 @@ final class ScreenshotService: ObservableObject {
 
             let configuration = SCScreenshotConfiguration()
             configuration.showsCursor = false
+            // The default also strips the system-drawn window border from desktop regions.
+            configuration.ignoreShadows = false
             guard let pngType = UTTypeReference("public.png") else {
                 throw ScreenshotError.missingPNGType
             }

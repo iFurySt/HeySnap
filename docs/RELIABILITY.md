@@ -15,6 +15,7 @@
 - `plutil -lint /Applications/HeySnap.app/Contents/Info.plist`：验证 app bundle metadata。
 - `hdiutil verify dist/release/heysnap/HeySnap-<version>.dmg`：验证 release DMG 镜像 checksum。
 - `open /Applications/HeySnap.app`：本地启动 Preference 窗口；ScreenCaptureKit 权限弹窗、真实截图、编辑器打开、复制和保存需要在可交互桌面里验证。
+- `HEYSNAP_TEST_LIVE_CAPTURE=1 swift test --package-path packages/HeySnapCore --filter regionWindowShadow` 在已授予屏幕录制权限的桌面上短暂显示白底和白色浮窗，检查真实区域截图中的边框及阴影像素。默认测试跳过此项，测试不保存截图。
 - 滚动截图从框选截图的 quick markup bar 触发；第一版只支持手动滚动。真实验证时应覆盖一个原生滚动视图或网页：进度浮窗显示期间由用户滚动目标内容，停止滚动后应自动完成拼接并打开 Editor。
 - `~/Library/Logs/HeySnap/HeySnap.log`：记录 app 启动、Carbon hotkey 注册、热键触发、截图开始、编辑器打开、保存和失败原因。
 
