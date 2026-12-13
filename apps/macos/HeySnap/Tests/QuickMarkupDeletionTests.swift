@@ -37,15 +37,68 @@ struct QuickMarkupDeletionTests {
             window.sendEvent(event)
         }
 
-        drag(point(0, 0), point(640, 360))
+        drag(point(0, 0), point(640, 220))
+        let initialBar = session.markupBarRect(in: screen)!
+        precondition(initialBar.minY > 220)
+        let grip = QuickMarkupBarSlot.layout(in: initialBar).first { $0.kind == .dragHandle }!.rect
+        drag(point(grip.midX, grip.midY), point(grip.midX, grip.midY + 30))
+        precondition(session.markupBarRect(in: screen) == initialBar.offsetBy(dx: 0, dy: 30))
+
+        session.handleMouseDown(globalPoint: point(320, 110))
+        session.handleMouseDragged(globalPoint: point(screen.width / 2, 210))
+        let movedBar = session.markupBarRect(in: screen)!
+        precondition(movedBar.maxY < 100, "Moving the selection must reposition the toolbar before mouse up")
+        precondition(movedBar.midX == screen.width / 2)
+        session.handleMouseDragged(globalPoint: point(320, 250))
+        session.handleMouseUp(globalPoint: point(320, 250))
+        let lowerBar = session.markupBarRect(in: screen)!
+        precondition(lowerBar.maxY == movedBar.maxY + 40)
+        choose(.arrow)
+        precondition(session.markupPropertyBarRect(in: screen)!.maxY < lowerBar.minY)
+        session.handleMouseDown(globalPoint: point(320, 140))
+        session.handleMouseDragged(globalPoint: point(320, 100))
+        precondition(session.markupBarRect(in: screen)!.minY > 360, "Allow room for the open property bar during resize")
+        session.handleMouseDragged(globalPoint: point(320, 0))
+        session.handleMouseUp(globalPoint: point(320, 0))
+        let upperBar = session.markupBarRect(in: screen)!
+        precondition(upperBar.minY > 360, "Resizing to the bottom edge must move the toolbar above the selection")
+        precondition(session.markupPropertyBarRect(in: screen)!.minY > upperBar.maxY)
+        precondition(session.activeGlobalRect == CGRect(origin: screen.origin, size: CGSize(width: 640, height: 360)))
+        print("Toolbar positioning passed: manual drag, live move, resize and property bar placement.")
+
+        let drawingTools: [(QuickMarkupBarSlot.Kind, OverlayMarkupTool)] = [
+            (.arrow, .arrow), (.line, .line), (.rectangle, .rectangle),
+            (.oval, .oval), (.highlight, .highlighter), (.mosaic, .blur)
+        ]
+        for (slot, tool) in drawingTools {
+            choose(slot)
+            drag(point(100, 100), point(300, 200))
+            drag(point(350, 100), point(500, 200))
+            let pair = session.markupAnnotations(in: screen)
+            precondition(pair.map(\.tool) == [tool, tool], "Two drags must draw two \(tool) annotations")
+            precondition(session.selectedMarkupAnnotation(in: screen) == nil)
+            session.undoMarkup()
+            precondition(session.markupAnnotations(in: screen).map(\.id) == [pair[0].id])
+            precondition(session.selectedMarkupAnnotation(in: screen) == nil)
+            session.redoMarkup()
+            precondition(session.markupAnnotations(in: screen).map(\.id) == pair.map(\.id))
+            precondition(session.selectedMarkupAnnotation(in: screen) == nil)
+            session.undoMarkup()
+            session.undoMarkup()
+        }
+
         choose(.arrow)
         drag(point(100, 100), point(300, 200))
-        let arrow = session.selectedMarkupAnnotation(in: screen)!.id
+        let arrow = session.markupAnnotations(in: screen).last!.id
         choose(.rectangle)
         drag(point(350, 100), point(500, 200))
-        let rectangle = session.selectedMarkupAnnotation(in: screen)!.id
+        let rectangle = session.markupAnnotations(in: screen).last!.id
+        press(kVK_Delete, "\u{7f}")
+        precondition(session.markupAnnotations(in: screen).map(\.id) == [arrow, rectangle])
         click(point(150, 125))
         precondition(session.selectedMarkupAnnotation(in: screen)?.id == arrow)
+        drag(point(200, 150), point(200, 180))
+        precondition(session.selectedMarkupAnnotation(in: screen)?.arrowGeometry.midpoint == CGPoint(x: 200, y: 180))
         press(kVK_Delete, "\u{7f}")
         precondition(session.markupAnnotations(in: screen).map(\.id) == [rectangle], "Delete must remove only the selected arrow")
         precondition(session.selectedMarkupAnnotation(in: screen) == nil)
@@ -67,6 +120,6 @@ struct QuickMarkupDeletionTests {
         editor.onCommit?()
         press(kVK_Delete, "\u{7f}")
         precondition(session.markupAnnotations(in: screen).isEmpty, "Delete after committing must remove the text box")
-        print("Quick markup deletion passed: reselect, Delete, undo/redo, Forward Delete, inline editing.")
+        print("Quick markup passed: continuous drawing, selection, Delete, undo/redo, Forward Delete, inline editing.")
     }
 }

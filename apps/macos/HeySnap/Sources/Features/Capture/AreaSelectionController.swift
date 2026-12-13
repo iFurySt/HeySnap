@@ -281,15 +281,7 @@ final class AreaSelectionSession {
     }
 
     func markupPropertyBarRect(in screenFrame: CGRect) -> CGRect? {
-        guard !scrollingModeEnabled, propertyTool != nil, let markupBarRect else { return nil }
-        let size = propertyBarSize
-        let gap: CGFloat = 8
-        let globalScreenFrame = NSScreen.screens.first(where: { $0.frame.intersects(markupBarRect) })?.frame ?? screenFrame
-        let x = min(max(markupBarRect.midX - size.width / 2, globalScreenFrame.minX + 8), globalScreenFrame.maxX - size.width - 8)
-        let above = markupBarRect.maxY + gap
-        let below = markupBarRect.minY - size.height - gap
-        let y = above + size.height <= globalScreenFrame.maxY - 8 ? above : max(globalScreenFrame.minY + 8, below)
-        let global = CGRect(origin: CGPoint(x: x, y: y), size: size)
+        guard let global = propertyBarRectGlobal() else { return nil }
         let intersection = global.intersection(screenFrame)
         guard !intersection.isNull, intersection.width > 0, intersection.height > 0 else { return nil }
         return CGRect(x: intersection.minX - screenFrame.minX, y: intersection.minY - screenFrame.minY, width: intersection.width, height: intersection.height)
@@ -347,6 +339,7 @@ final class AreaSelectionSession {
                 activeAnnotationHandle = hit.handle
                 resizingAnnotationOrigin = hit.annotation
                 pushUndoSnapshot()
+                refreshOverlays()
                 return
             }
             if let id = hitAnnotation(at: globalPoint) {
@@ -416,8 +409,7 @@ final class AreaSelectionSession {
         }
 
         if let handle = activeMarkupHandle, let origin = resizeMarkupOrigin {
-            markupRect = resizedMarkupRect(origin, handle: handle, to: globalPoint)
-            refreshOverlays()
+            updateMarkupRect(resizedMarkupRect(origin, handle: handle, to: globalPoint))
             return
         }
 
@@ -447,11 +439,7 @@ final class AreaSelectionSession {
 
         if isMovingMarkupRect, let origin = movingMarkupOrigin, let start = pointerDownPoint {
             guard hypot(globalPoint.x - start.x, globalPoint.y - start.y) > dragThreshold else { return }
-            markupRect = clampedRect(origin.offsetBy(dx: globalPoint.x - start.x, dy: globalPoint.y - start.y))
-            if let markupRect {
-                markupBarRect = markupBarRect ?? defaultBarRect(near: markupRect)
-            }
-            refreshOverlays()
+            updateMarkupRect(origin.offsetBy(dx: globalPoint.x - start.x, dy: globalPoint.y - start.y))
             return
         }
 
@@ -546,8 +534,8 @@ final class AreaSelectionSession {
                     let annotation = draftMarkupAnnotation.tool.sharesEditorGeometry ? draftMarkupAnnotation : draftMarkupAnnotation.clamped(to: markupRect)
                     pushUndoSnapshot()
                     markupAnnotations.append(annotation)
-                    selectedMarkupAnnotationID = annotation.id
                     if annotation.tool == .text {
+                        selectedMarkupAnnotationID = annotation.id
                         beginTextEditing(annotationID: annotation.id, recordUndo: false)
                     }
                 }
@@ -691,10 +679,14 @@ final class AreaSelectionSession {
         isDragging = false
         dragStart = nil
         dragCurrent = nil
-        markupRect = clampedRect(rect)
-        if let markupRect {
-            markupBarRect = defaultBarRect(near: markupRect)
-        }
+        updateMarkupRect(rect)
+    }
+
+    private func updateMarkupRect(_ rect: CGRect) {
+        let selection = clampedRect(rect)
+        guard selection != markupRect else { return }
+        markupRect = selection
+        markupBarRect = defaultBarRect(near: selection)
         refreshOverlays()
     }
 
@@ -815,17 +807,22 @@ final class AreaSelectionSession {
     var currentPropertyTextFilled: Bool { currentMarkupTextFillColor.alphaComponent > 0 }
     var currentPropertyFontSize: CGFloat { currentMarkupFontSize }
 
+    private let propertyBarGap: CGFloat = 8
+
     private func propertyBarRectGlobal() -> CGRect? {
         guard !scrollingModeEnabled, propertyTool != nil, let markupBarRect else { return nil }
         let size = propertyBarSize
-        let gap: CGFloat = 8
         let screenFrame = NSScreen.screens.first(where: { $0.frame.intersects(markupBarRect) })?.frame
             ?? NSScreen.main?.frame
             ?? CGRect(x: 0, y: 0, width: 1200, height: 800)
         let x = min(max(markupBarRect.midX - size.width / 2, screenFrame.minX + 8), screenFrame.maxX - size.width - 8)
-        let above = markupBarRect.maxY + gap
-        let below = markupBarRect.minY - size.height - gap
-        let y = above + size.height <= screenFrame.maxY - 8 ? above : max(screenFrame.minY + 8, below)
+        let above = markupBarRect.maxY + propertyBarGap
+        let below = markupBarRect.minY - size.height - propertyBarGap
+        let toolbarBelowSelection = markupRect.map { markupBarRect.maxY <= $0.minY } ?? false
+        let preferBelow = toolbarBelowSelection && below >= screenFrame.minY + 8
+        let y = preferBelow || above + size.height > screenFrame.maxY - 8
+            ? max(screenFrame.minY + 8, below)
+            : above
         return CGRect(origin: CGPoint(x: x, y: y), size: size)
     }
 
@@ -1324,7 +1321,7 @@ final class AreaSelectionSession {
         if handle.movesRight { maxX = max(point.x, minX + minSize) }
         if handle.movesBottom { minY = min(point.y, maxY - minSize) }
         if handle.movesTop { maxY = max(point.y, minY + minSize) }
-        return clampedRect(CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY))
+        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
     private func hitAnnotationHandle(at point: CGPoint) -> (id: UUID, handle: OverlayAnnotationHandle, annotation: OverlayMarkupAnnotation)? {
@@ -1455,10 +1452,15 @@ final class AreaSelectionSession {
         let x = min(max(rect.midX - size.width / 2, screenFrame.minX + margin), screenFrame.maxX - size.width - margin)
         let belowY = rect.minY - size.height - margin
         let aboveY = rect.maxY + margin
+        let propertyHeight = propertyTool == nil ? 0 : propertyBarSize.height + propertyBarGap
+        let spaceBelow = belowY - screenFrame.minY - margin
+        let spaceAbove = screenFrame.maxY - margin - aboveY - size.height
+        // Keep both bars outside when possible, otherwise prioritize the main toolbar.
+        let requiredSpace = max(spaceBelow, spaceAbove) >= propertyHeight ? propertyHeight : 0
         let y: CGFloat
-        if belowY >= screenFrame.minY + margin {
+        if spaceBelow >= requiredSpace {
             y = belowY
-        } else if aboveY + size.height <= screenFrame.maxY - margin {
+        } else if spaceAbove >= requiredSpace {
             y = aboveY
         } else {
             y = min(max(rect.minY + margin, screenFrame.minY + margin), screenFrame.maxY - size.height - margin)
