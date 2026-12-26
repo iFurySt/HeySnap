@@ -25,6 +25,17 @@ struct AnnotationArrowGeometry {
         [(.start, start), (.control, midpoint), (.end, end)]
     }
 
+    // A control point on the segment still describes a straight stroke, even
+    // after moving the middle handle along it or translating fractional points.
+    private var isStraight: Bool {
+        let dx = end.x - start.x, dy = end.y - start.y
+        let length = hypot(dx, dy)
+        let cx = control.x - start.x, cy = control.y - start.y
+        guard length > 0 else { return control == start }
+        let along = (cx * dx + cy * dy) / length
+        return along >= 0 && along <= length && abs(cx * dy - cy * dx) <= 1e-6 * length
+    }
+
     func updating(_ handle: AnnotationArrowHandle, to point: CGPoint) -> Self {
         var result = self
         switch handle {
@@ -33,6 +44,10 @@ struct AnnotationArrowGeometry {
             result.control = CGPoint(x: 2 * point.x - 0.5 * (start.x + end.x),
                                      y: 2 * point.y - 0.5 * (start.y + end.y))
         case .end: result.end = point
+        }
+        if handle != .control && isStraight {
+            result.control = CGPoint(x: (result.start.x + result.end.x) / 2,
+                                     y: (result.start.y + result.end.y) / 2)
         }
         return result
     }
@@ -44,7 +59,12 @@ struct AnnotationArrowGeometry {
     }
 
     func hitHandle(at point: CGPoint, magnification: CGFloat = 1) -> AnnotationArrowHandle? {
-        handles.first { hypot(point.x - $0.1.x, point.y - $0.1.y) <= 11 / magnification }?.0
+        // On short strokes the hit circles overlap. Prefer the closest knob.
+        let distances = handles.map { (handle, anchor) in
+            (handle, hypot(point.x - anchor.x, point.y - anchor.y))
+        }
+        guard let nearest = distances.min(by: { $0.1 < $1.1 }), nearest.1 <= 11 / magnification else { return nil }
+        return nearest.0
     }
 
     func hit(at point: CGPoint, width: CGFloat, curved: Bool, magnification: CGFloat = 1, includesArrowhead: Bool = true) -> Bool {

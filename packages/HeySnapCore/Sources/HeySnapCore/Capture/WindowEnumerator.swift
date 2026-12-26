@@ -46,12 +46,25 @@ public enum WindowEnumerator {
             return []
         }
 
-        let primaryHeight = primaryScreenHeight()
+        return selectableWindows(
+            from: rawWindows,
+            primaryHeight: primaryScreenHeight(),
+            excludedPIDs: excludedPIDs,
+            excludedWindowNumbers: excludedWindowNumbers,
+            bundleIdentifier: { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier }
+        )
+    }
 
-        return rawWindows.compactMap { info -> WindowDescriptor? in
-            // Only the normal window layer (0) is selectable; menu bar, Dock, status
-            // items and other chrome live on non-zero layers.
-            guard let layer = info[kCGWindowLayer as String] as? Int, layer == 0 else {
+    static func selectableWindows(
+        from rawWindows: [[String: Any]],
+        primaryHeight: CGFloat,
+        excludedPIDs: Set<pid_t> = [],
+        excludedWindowNumbers: Set<CGWindowID> = [],
+        bundleIdentifier: (pid_t) -> String?
+    ) -> [WindowDescriptor] {
+        rawWindows.compactMap { info -> WindowDescriptor? in
+            guard let layer = info[kCGWindowLayer as String] as? Int,
+                  layer == NSWindow.Level.normal.rawValue || layer == NSWindow.Level.floating.rawValue else {
                 return nil
             }
 
@@ -74,6 +87,12 @@ public enum WindowEnumerator {
             }
 
             guard cgRect.width >= minimumWindowEdge, cgRect.height >= minimumWindowEdge else {
+                return nil
+            }
+
+            // Finder raises Quick Look to the floating level while active. Its title
+            // may be empty. Keep other apps' floating palettes out of the hit list.
+            if layer == NSWindow.Level.floating.rawValue, bundleIdentifier(ownerPID) != "com.apple.finder" {
                 return nil
             }
 

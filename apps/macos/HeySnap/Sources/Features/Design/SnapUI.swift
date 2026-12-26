@@ -80,13 +80,20 @@ enum SnapIcon: String, CaseIterable {
     }
 
     @MainActor func draw(in rect: CGRect, size: CGFloat = 20, color: NSColor = SnapUI.ink) {
+        image.drawTemplate(centeredIn: rect, size: CGSize(width: size, height: size), color: color)
+    }
+}
+
+extension NSImage {
+    func drawTemplate(centeredIn rect: CGRect, size: CGSize, color: NSColor) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let target = CGRect(x: rect.midX - size / 2, y: rect.midY - size / 2, width: size, height: size)
+        let target = CGRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2,
+                            width: size.width, height: size.height)
         // Isolate source-in from the frozen screenshot underneath the icon.
         context.saveGState()
         context.clip(to: target)
         context.beginTransparencyLayer(auxiliaryInfo: nil)
-        image.draw(in: target, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        draw(in: target, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         color.setFill()
         target.fill(using: .sourceIn)
         context.endTransparencyLayer()

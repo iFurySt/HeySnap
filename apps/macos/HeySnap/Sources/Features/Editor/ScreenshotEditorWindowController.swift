@@ -1331,7 +1331,7 @@ private final class TextPropertyBar: NSVisualEffectView {
     private let textColorWell = NSColorWell()
     private let fillColorWell = NSColorWell()
     private let boxStyleControl = NSSegmentedControl()
-    private let sizeSlider = NSSlider(value: 12, minValue: 8, maxValue: 48, target: nil, action: nil)
+    private let sizeSlider = NSSlider(value: Double(AnnotationDefaults.textFontSize), minValue: 8, maxValue: 48, target: nil, action: nil)
     private let sizeLabel = NSTextField(labelWithString: "12 pt")
 
     init() {
@@ -1390,12 +1390,11 @@ private final class TextPropertyBar: NSVisualEffectView {
         boxStyleControl.segmentStyle = .texturedRounded
         boxStyleControl.target = self
         boxStyleControl.action = #selector(boxStyleChanged)
-        boxStyleControl.setLabel("Normal", forSegment: 0)
-        boxStyleControl.setLabel("Filled", forSegment: 1)
-        boxStyleControl.setToolTip("Normal text", forSegment: 0)
-        boxStyleControl.setToolTip("Filled text badge", forSegment: 1)
-        boxStyleControl.setWidth(62, forSegment: 0)
-        boxStyleControl.setWidth(56, forSegment: 1)
+        for (index, image) in [TextStylePreview.plain, TextStylePreview.filled].enumerated() {
+            boxStyleControl.setImage(image, forSegment: index)
+            boxStyleControl.setToolTip(image.accessibilityDescription, forSegment: index)
+            boxStyleControl.setWidth(38, forSegment: index)
+        }
         stack.addArrangedSubview(boxStyleControl)
         configureColorWell(fillColorWell, tooltip: "Fill color", action: #selector(fillColorChanged))
         stack.addArrangedSubview(fillColorWell)
@@ -1973,7 +1972,7 @@ private final class ScreenshotEditorView: NSView, NSTextViewDelegate {
     private var selectedShapeIndex: Int? {
         guard let id = selectedAnnotationID,
               let index = annotations.firstIndex(where: { $0.id == id }),
-              annotations[index].isResizableShape || annotations[index].isLineAnnotation else {
+              annotations[index].isOutlineShape || annotations[index].isLineAnnotation else {
             return nil
         }
         return index
@@ -2156,10 +2155,6 @@ private final class ScreenshotEditorView: NSView, NSTextViewDelegate {
             return
         }
         let annotation = annotations[index]
-        editor.layer?.cornerRadius = textCornerRadius
-        editor.layer?.borderColor = NSColor.clear.cgColor
-        editor.layer?.borderWidth = 0
-        editor.layer?.backgroundColor = annotation.textFillColor.cgColor
         editor.frame = annotation.rect
         applyTextEditorAttributes(editor, annotation: annotation)
         updateTextEditorSelectionRing(editor, annotation: annotation)
@@ -2258,7 +2253,7 @@ private final class ScreenshotEditorView: NSView, NSTextViewDelegate {
             addCursor(annotation.rect, activeTextAnnotationID == annotation.id ? .iBeam : .editorMove)
         } else if let id = selectedAnnotationID,
                   let annotation = annotations.first(where: { $0.id == id }),
-                  annotation.isResizableShape {
+                  annotation.hasResizeHandles {
             addShapeStrokeCursorRects(for: annotation, addCursor: addCursor)
             let radius = cropHandleHitRadius
             for handle in AnnotationShapeHandle.allCases {
@@ -2275,7 +2270,7 @@ private final class ScreenshotEditorView: NSView, NSTextViewDelegate {
 
         // Even when a shape is not selected, hovering near its stroke should
         // advertise that it can be grabbed and moved.
-        for annotation in annotations where annotation.id != selectedAnnotationID && annotation.isResizableShape {
+        for annotation in annotations where annotation.id != selectedAnnotationID && annotation.hasResizeHandles {
             addShapeStrokeCursorRects(for: annotation, addCursor: addCursor)
         }
         for annotation in annotations where annotation.id != selectedAnnotationID {
@@ -2327,28 +2322,12 @@ private final class ScreenshotEditorView: NSView, NSTextViewDelegate {
             return
         }
 
-        // A selected arrow's knobs stay grabbable no matter which tool is
-        // active, so its endpoints/curve can be adjusted right after drawing.
+        // Only visible handles can reshape the selected stroke.
         if let selectedID = selectedAnnotationID,
-           let handleHit = hitArrowHandle(at: point),
-           handleHit.annotationID == selectedID {
-            selectedAnnotationID = handleHit.annotationID
-            activeArrowHandle = handleHit.handle
-            isCropSelecting = false
-            isMovingPendingCrop = false
-            activeAnnotationShapeHandle = nil
-            suppressTextInsertionOnMouseUp = true
-            panLastPoint = nil
-            dragStartAnnotations = annotations
-            needsDisplay = true
-            return
-        }
-
-        if let selectedID = selectedAnnotationID,
-           let handleHit = hitLineHandle(at: point),
-           handleHit.annotationID == selectedID {
-            selectedAnnotationID = handleHit.annotationID
-            activeArrowHandle = handleHit.handle
+           let annotation = annotations.first(where: { $0.id == selectedID }),
+           let geometry = annotation.lineGeometry ?? annotation.arrowGeometry,
+           let handle = geometry.hitHandle(at: point, magnification: currentMagnification) {
+            activeArrowHandle = handle
             isCropSelecting = false
             isMovingPendingCrop = false
             activeAnnotationShapeHandle = nil
@@ -2361,7 +2340,7 @@ private final class ScreenshotEditorView: NSView, NSTextViewDelegate {
 
         if let selectedID = selectedAnnotationID,
            let annotation = annotations.first(where: { $0.id == selectedID }),
-           annotation.isResizableShape,
+           annotation.hasResizeHandles,
            let handle = AnnotationShapeGeometry.hitHandle(at: point, rect: annotation.rect, magnification: currentMagnification, kind: annotation.shapeKind) {
             activeShapeHandle = handle
             shapeResizeOrigin = annotation.rect
@@ -2455,17 +2434,9 @@ private final class ScreenshotEditorView: NSView, NSTextViewDelegate {
                 return
             }
 
-            if let handleHit = hitArrowHandle(at: point) {
-                selectedAnnotationID = handleHit.annotationID
-                activeArrowHandle = handleHit.handle
-                isCropSelecting = false
-            } else {
-                selectedAnnotationID = hitAnnotation(at: point)
-                activeArrowHandle = nil
-                // Dragging empty canvas starts a crop/select marquee
-                // style); panning the canvas is now the trackpad's job.
-                isCropSelecting = selectedAnnotationID == nil
-            }
+            selectedAnnotationID = hitAnnotation(at: point)
+            activeArrowHandle = nil
+            isCropSelecting = selectedAnnotationID == nil
             if isCropSelecting {
                 pendingCropRect = nil
             }
@@ -2852,6 +2823,7 @@ private final class ScreenshotEditorView: NSView, NSTextViewDelegate {
             guard shapeRect.width > 3, shapeRect.height > 3 else { return nil }
             return EditorAnnotation(kind: .oval, start: shapeRect.origin, end: CGPoint(x: shapeRect.maxX, y: shapeRect.maxY), color: currentColor, lineWidth: lineWidth)
         case .line:
+            guard hypot(end.x - start.x, end.y - start.y) > 3 else { return nil }
             return EditorAnnotation(kind: .line(control: defaultArrowControlPoint(start: start, end: end)), start: start, end: end, color: currentColor, lineWidth: lineWidth)
         case .highlighter:
             guard rect.width > 3, rect.height > 3 else { return nil }
@@ -2867,6 +2839,7 @@ private final class ScreenshotEditorView: NSView, NSTextViewDelegate {
               selectedTool != .text,
               selectedTool != .crop,
               activeArrowHandle == nil,
+              activeShapeHandle == nil,
               !isMovingAnnotation,
               let dragStart,
               let dragCurrent else {
@@ -2943,10 +2916,8 @@ private final class ScreenshotEditorView: NSView, NSTextViewDelegate {
             drawArrowHandles(for: annotation)
         } else if selected, case .line = annotation.kind {
             drawLineHandles(for: annotation)
-        } else if selected, annotation.isResizableShape {
+        } else if selected, annotation.hasResizeHandles {
             drawShapeHandles(for: annotation)
-        } else if selected, !annotation.isTextAnnotation {
-            drawSelectionFrame(annotation.rect)
         }
     }
 
@@ -3023,14 +2994,6 @@ private final class ScreenshotEditorView: NSView, NSTextViewDelegate {
         AnnotationTextRenderer.draw(text, in: rect, color: color, fontSize: fontSize, fillColor: fillColor, selected: selected && strokeColor != nil, scale: sourceScaleFactor, magnification: currentMagnification)
     }
 
-    private var textInsets: NSEdgeInsets {
-        NSEdgeInsets(top: 8 * sourceScaleFactor, left: 14 * sourceScaleFactor, bottom: 8 * sourceScaleFactor, right: 14 * sourceScaleFactor)
-    }
-
-    private var textCornerRadius: CGFloat {
-        8 * sourceScaleFactor
-    }
-
     private func textFont(size: CGFloat) -> NSFont {
         AnnotationTextRenderer.font(size: size, scale: sourceScaleFactor)
     }
@@ -3101,12 +3064,6 @@ private final class ScreenshotEditorView: NSView, NSTextViewDelegate {
         editor.isRichText = false
         editor.importsGraphics = false
         editor.allowsUndo = true
-        editor.textContainerInset = NSSize(width: textInsets.left, height: textInsets.top)
-        editor.textContainer?.lineFragmentPadding = 0
-        editor.minSize = NSSize(width: 0, height: editorFrame.height)
-        editor.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        editor.isHorizontallyResizable = true
-        editor.isVerticallyResizable = true
         editor.autoresizingMask = []
         editor.string = text
         syncTextEditorContainer(editor)
@@ -3117,13 +3074,6 @@ private final class ScreenshotEditorView: NSView, NSTextViewDelegate {
             guard let self, let editor else { return }
             self.syncActiveTextEditorGeometry(editor)
         }
-
-        // Rounded accent border so it clearly reads as an editable text box.
-        editor.wantsLayer = true
-        editor.layer?.cornerRadius = textCornerRadius
-        editor.layer?.borderWidth = 0
-        editor.layer?.borderColor = NSColor.clear.cgColor
-        editor.layer?.backgroundColor = annotation.textFillColor.cgColor
 
         activeTextAnnotationID = id
         activeTextEditor = editor
@@ -3237,14 +3187,6 @@ private final class ScreenshotEditorView: NSView, NSTextViewDelegate {
             NSColor.black.withAlphaComponent(0.28).setFill()
             cropRect.fill()
         }
-    }
-
-    private func drawSelectionFrame(_ rect: CGRect) {
-        let path = NSBezierPath(rect: rect.insetBy(dx: -4, dy: -4))
-        NSColor.controlAccentColor.setStroke()
-        path.lineWidth = 1.5
-        path.setLineDash([5, 3], count: 2, phase: 0)
-        path.stroke()
     }
 
     private func drawCropDraft(_ rect: CGRect) {
@@ -3531,6 +3473,8 @@ private final class ScreenshotEditorView: NSView, NSTextViewDelegate {
         let slop = max(shapeStrokeHitSlop, annotation.lineWidth / 2 + shapeStrokeHitSlop / 2)
         let rect = annotation.rect
         switch annotation.kind {
+        case .highlighter, .blur:
+            addCursor(rect, .editorMove)
         case .rectangle:
             addCursor(CGRect(x: rect.minX - slop, y: rect.minY - slop, width: rect.width + slop * 2, height: slop * 2), .editorMove)
             addCursor(CGRect(x: rect.minX - slop, y: rect.maxY - slop, width: rect.width + slop * 2, height: slop * 2), .editorMove)
@@ -3670,24 +3614,6 @@ private final class ScreenshotEditorView: NSView, NSTextViewDelegate {
         default:
             return false
         }
-    }
-
-    private func hitArrowHandle(at point: CGPoint) -> (annotationID: UUID, handle: AnnotationArrowHandle)? {
-        for annotation in annotations.reversed() {
-            if let handle = annotation.arrowGeometry?.hitHandle(at: point, magnification: currentMagnification) {
-                return (annotation.id, handle)
-            }
-        }
-        return nil
-    }
-
-    private func hitLineHandle(at point: CGPoint) -> (annotationID: UUID, handle: AnnotationArrowHandle)? {
-        for annotation in annotations.reversed() {
-            if let handle = annotation.lineGeometry?.hitHandle(at: point, magnification: currentMagnification) {
-                return (annotation.id, handle)
-            }
-        }
-        return nil
     }
 
     private func distance(_ point: CGPoint, toSegmentFrom start: CGPoint, to end: CGPoint) -> CGFloat {

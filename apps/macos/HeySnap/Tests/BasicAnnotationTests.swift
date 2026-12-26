@@ -48,10 +48,22 @@ struct BasicAnnotationTests {
         precondition(AnnotationShapeGeometry.hitHandle(at: rect.origin, rect: rect, kind: .oval) == nil, "Old bounding corners must not remain clickable")
 
         let start = CGPoint(x: 40, y: 60), end = CGPoint(x: 240, y: 60), control = CGPoint(x: 140, y: 60)
+        let straight = EditorAnnotation(kind: .line(control: control), start: start, end: end, color: .red, lineWidth: 5)
+        let adjusted = straight.updatingLineHandle(.start, to: CGPoint(x: 10, y: 20))
+        precondition(adjusted.lineControlPoint() == CGPoint(x: 125, y: 40))
+        let vertical = adjusted.updatingLineHandle(.end, to: CGPoint(x: 10, y: 180))
+        precondition(vertical.lineCurveMidpoint() == CGPoint(x: 10, y: 100))
+        let short = AnnotationLineGeometry(start: .zero, control: CGPoint(x: 8, y: 0), end: CGPoint(x: 16, y: 0))
+        precondition(short.hitHandle(at: short.end) == .end && short.hitHandle(at: short.midpoint) == .control)
+        let shifted = short.updating(.control, to: CGPoint(x: 10, y: 0)).offsetBy(dx: 0.1, dy: 0.2)
+        let resized = shifted.updating(.start, to: CGPoint(x: 20.5, y: 40))
+        precondition(near(resized.control, CGPoint(x: 18.3, y: 20.1)))
         let pointer = CGPoint(x: 170, y: 150)
         let editorLine = EditorAnnotation(kind: .line(control: control), start: start, end: end, color: AnnotationDefaults.color, lineWidth: 5).updatingLineHandle(.control, to: pointer)
         let quickLine = OverlayMarkupAnnotation(tool: .line, start: start, end: end).updating(handle: .control, to: pointer, within: bounds, constrained: false)
         precondition(editorLine.lineControlPoint() == quickLine.control)
+        let bent = editorLine.updatingLineHandle(.end, to: CGPoint(x: 200, y: 110))
+        precondition(bent.lineControlPoint() == editorLine.lineControlPoint(), "Resizing a curve must retain the bend")
         precondition(editorLine.lineCurveMidpoint() == pointer && quickLine.handlePoints[1].1 == pointer, "Line's middle handle must stay on the drawn curve")
         let geometry = quickLine.arrowGeometry
         precondition(geometry.hit(at: pointer, width: 5, curved: false, includesArrowhead: false), "Bent line must be hittable off its endpoint chord")
@@ -68,55 +80,52 @@ struct BasicAnnotationTests {
         let plainAgain = filled.withTextStyle(filled: false)
         precondition(plainAgain.color == normal.color && plainAgain.textFillColor.alphaComponent == 0)
         precondition(filled.withStyle(color: filled.color, lineWidth: 7, fontSize: 20).textFillColor == filled.textFillColor, "Font/style copies must keep text background")
-        precondition(normal.fontSize == AnnotationDefaults.textFontSize)
+        precondition(normal.fontSize == 14 && AnnotationDefaults.textFontSize == 14)
         for text in ["", "中文 Text", "第一行\nSecond line", "A long piece of text that must grow while typing"] {
-            let one = AnnotationTextRenderer.boxSize(for: text, fontSize: 12)
-            let two = AnnotationTextRenderer.boxSize(for: text, fontSize: 12, scale: 2)
+            let one = AnnotationTextRenderer.boxSize(for: text, fontSize: 14)
+            let two = AnnotationTextRenderer.boxSize(for: text, fontSize: 14, scale: 2)
             precondition(abs(two.width - 2 * one.width) <= 2 && abs(two.height - 2 * one.height) <= 2, "Retina text geometry must scale font and padding together")
         }
-        let grown = AnnotationTextRenderer.autosizedRect(rect, text: String(repeating: "Text ", count: 8), fontSize: 12, within: bounds)
-        let shrunk = AnnotationTextRenderer.autosizedRect(grown, text: "Hi", fontSize: 12, within: bounds)
+        let grown = AnnotationTextRenderer.autosizedRect(rect, text: String(repeating: "Text ", count: 8), fontSize: 14, within: bounds)
+        let shrunk = AnnotationTextRenderer.autosizedRect(grown, text: "Hi", fontSize: 14, within: bounds)
         precondition(shrunk.width < grown.width, "Deleting text must shrink the box like Editor")
-        precondition(AnnotationTextRenderer.boxSize(for: "A\nB", fontSize: 12).height > AnnotationTextRenderer.boxSize(for: "A", fontSize: 12).height)
-        let reverse = AnnotationTextRenderer.fittedRect(from: CGPoint(x: 220, y: 150), to: CGPoint(x: 80, y: 60), text: "", fontSize: 12, within: bounds)
+        precondition(AnnotationTextRenderer.boxSize(for: "A\nB", fontSize: 14).height > AnnotationTextRenderer.boxSize(for: "A", fontSize: 14).height)
+        let reverse = AnnotationTextRenderer.fittedRect(from: CGPoint(x: 220, y: 150), to: CGPoint(x: 80, y: 60), text: "", fontSize: 14, within: bounds)
         precondition(reverse.minX == 80 && reverse.minY == 60, "Reverse text drags must use the normalized origin")
         let edgeRect = CGRect(x: bounds.maxX - 10, y: bounds.maxY - 10, width: 29, height: 30)
         let longText = String(repeating: "中文 Long text ", count: 40)
-        let overflowing = AnnotationTextRenderer.autosizedRect(edgeRect, text: longText, fontSize: 12, within: bounds)
+        let overflowing = AnnotationTextRenderer.autosizedRect(edgeRect, text: longText, fontSize: 14, within: bounds)
         precondition(overflowing.origin == edgeRect.origin && overflowing.width > bounds.width, "Typing must grow rightward beyond the page without moving the anchor")
-        let multiline = AnnotationTextRenderer.autosizedRect(overflowing, text: "Wide first line\n短\n", fontSize: 12, within: bounds)
+        let multiline = AnnotationTextRenderer.autosizedRect(overflowing, text: "Wide first line\n短\n", fontSize: 14, within: bounds)
         precondition(multiline.origin == edgeRect.origin && multiline.width < overflowing.width)
-        precondition(multiline.height > AnnotationTextRenderer.boxSize(for: "Wide first line\n短", fontSize: 12).height, "Return must immediately add room for the empty last line")
-        precondition(multiline.size == AnnotationTextRenderer.boxSize(for: "Wide first line\n短\n", fontSize: 12))
-        let overlayMultiline = AnnotationTextRenderer.autosizedRect(edgeRect, text: "A\nB\nC", fontSize: 12, within: bounds, isFlipped: false)
+        precondition(multiline.height > AnnotationTextRenderer.boxSize(for: "Wide first line\n短", fontSize: 14).height, "Return must immediately add room for the empty last line")
+        precondition(multiline.size == AnnotationTextRenderer.boxSize(for: "Wide first line\n短\n", fontSize: 14))
+        let overlayMultiline = AnnotationTextRenderer.autosizedRect(edgeRect, text: "A\nB\nC", fontSize: 14, within: bounds, isFlipped: false)
         precondition(overlayMultiline.minX == edgeRect.minX && overlayMultiline.maxY == edgeRect.maxY, "Overlay must keep its visual top-left anchor while growing downward")
-        let clicked = AnnotationTextRenderer.fittedRect(from: edgeRect.origin, to: edgeRect.origin, text: longText, fontSize: 12, within: bounds)
-        precondition(clicked.minX + 14 == edgeRect.minX && clicked.width > bounds.width)
+        let clicked = AnnotationTextRenderer.fittedRect(from: edgeRect.origin, to: edgeRect.origin, text: longText, fontSize: 14, within: bounds)
+        precondition(clicked.minX + 8 == edgeRect.minX && clicked.width > bounds.width)
         for scale: CGFloat in [1, 2] {
             for flipped in [false, true] {
                 let click = CGPoint(x: 200, y: 160)
-                let empty = AnnotationTextRenderer.fittedRect(from: click, to: click, text: "", fontSize: 12,
+                let empty = AnnotationTextRenderer.fittedRect(from: click, to: click, text: "", fontSize: 14,
                                                               within: bounds, scale: scale, isFlipped: flipped)
-                let caretHeight = AnnotationTextRenderer.lineHeight(for: AnnotationTextRenderer.font(size: 12, scale: scale))
-                let caretX = empty.minX + 14 * scale
-                let caretY = flipped ? empty.minY + 8 * scale + caretHeight / 2 : empty.maxY - 8 * scale - caretHeight / 2
+                let caretHeight = AnnotationTextRenderer.lineHeight(for: AnnotationTextRenderer.font(size: 14, scale: scale))
+                precondition(empty.width == 17 * scale && empty.height == caretHeight + 8 * scale)
+                let caretX = empty.minX + 8 * scale
+                let caretY = flipped ? empty.minY + 4 * scale + caretHeight / 2 : empty.maxY - 4 * scale - caretHeight / 2
                 precondition(abs(caretX - click.x) < 0.001 && abs(caretY - click.y) < 0.001, "Click must place the caret center directly under the pointer in both canvases and at Retina scale")
-                let typed = AnnotationTextRenderer.autosizedRect(empty, text: "A long line\nSecond line", fontSize: 12,
+                let typed = AnnotationTextRenderer.autosizedRect(empty, text: "A long line\nSecond line", fontSize: 14,
                                                                 within: bounds, scale: scale, isFlipped: flipped)
                 precondition(typed.minX == empty.minX && (flipped ? typed.minY == empty.minY : typed.maxY == empty.maxY), "Typing after click must preserve the initial text origin")
             }
         }
         precondition(AnnotationTextRenderer.paragraph().alignment == .left)
-        let textBar = CGRect(x: 0, y: 0, width: 330, height: 76)
-        precondition(QuickMarkupPropertyBarLayout.textStyle(at: CGPoint(x: 48, y: 19), in: textBar) == false)
-        precondition(QuickMarkupPropertyBarLayout.textStyle(at: CGPoint(x: 240, y: 19), in: textBar) == true)
-        precondition(QuickMarkupPropertyBarLayout.textStyle(at: CGPoint(x: 48, y: 60), in: textBar) == nil)
-
         let input = AnnotationInlineTextView(frame: rect)
         var updates = 0, cancelled = false
         input.onEditingLayoutChange = { updates += 1 }
         input.onCancel = { cancelled = true }
-        AnnotationTextRenderer.configure(input, color: filled.color, fillColor: filled.textFillColor, fontSize: 12)
+        AnnotationTextRenderer.configure(input, color: filled.color, fillColor: filled.textFillColor, fontSize: 14)
+        precondition(input.textContainerInset == CGSize(width: 8, height: 4) && input.layer?.cornerRadius == 6)
         input.insertText("中文 Text", replacementRange: NSRange(location: 0, length: 0))
         precondition(input.string == "中文 Text" && updates > 0, "Shared text input must publish live layout changes")
         input.string = longText
@@ -168,9 +177,13 @@ struct BasicAnnotationTests {
         let line = AnnotationLineGeometry(start: CGPoint(x: 455, y: 280), control: CGPoint(x: 620, y: 255), end: CGPoint(x: 480, y: 180))
         AnnotationLineRenderer.draw(start: line.start, control: line.control, end: line.end, color: color, width: 5)
         for (_, p) in line.handles { AnnotationArrowGeometry.drawHandle(at: p) }
-        AnnotationTextRenderer.draw("Normal 中文", in: CGRect(x: 35, y: 70, width: 165, height: 55), color: color, fontSize: 12, selected: true)
-        AnnotationTextRenderer.draw("Filled 中文", in: CGRect(x: 245, y: 70, width: 165, height: 55), color: .white, fontSize: 12, fillColor: color, selected: true)
-        AnnotationTextRenderer.draw("第一行\nSecond line", in: CGRect(x: 455, y: 65, width: 165, height: 65), color: color, fontSize: 12)
+        let size = AnnotationDefaults.textFontSize
+        for (index, text) in ["Normal 中文", "Filled 中文", "第一行\nSecond line"].enumerated() {
+            let box = AnnotationTextRenderer.boxSize(for: text, fontSize: size)
+            let rect = CGRect(x: 35 + CGFloat(index) * 210, y: 95 - box.height / 2, width: box.width, height: box.height)
+            AnnotationTextRenderer.draw(text, in: rect, color: index == 1 ? .white : color, fontSize: size,
+                                        fillColor: index == 1 ? color : .clear, selected: index != 2)
+        }
         NSGraphicsContext.restoreGraphicsState()
         return bitmap.representation(using: .png, properties: [:])!
     }

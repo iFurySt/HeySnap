@@ -108,7 +108,14 @@ struct EditorAnnotation {
         return false
     }
 
-    var isResizableShape: Bool {
+    var hasResizeHandles: Bool {
+        switch kind {
+        case .rectangle, .oval, .highlighter, .blur: return true
+        default: return false
+        }
+    }
+
+    var isOutlineShape: Bool {
         switch kind {
         case .rectangle, .oval:
             return true

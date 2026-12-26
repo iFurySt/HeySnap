@@ -91,7 +91,7 @@ final class AreaSelectionSession {
     private var dragStart: CGPoint?
     private var dragCurrent: CGPoint?
     private var isDragging = false
-    private var hoveredWindow: WindowDescriptor?
+    private var hoveredWindowRect: CGRect?
     private var didComplete = false
     private var markupRect: CGRect?
     private var isMovingMarkupRect = false
@@ -222,12 +222,12 @@ final class AreaSelectionSession {
         if isDragging {
             return dragRect
         }
-        return hoveredWindow?.frame
+        return hoveredWindowRect
     }
 
     /// Whether the active highlight represents a window (versus a region drag).
     var isHighlightingWindow: Bool {
-        markupRect == nil && !isDragging && hoveredWindow != nil
+        markupRect == nil && !isDragging && hoveredWindowRect != nil
     }
 
     var isInMarkupMode: Bool {
@@ -377,7 +377,9 @@ final class AreaSelectionSession {
             if markupRect.contains(globalPoint), selectedMarkupAnnotationID != nil {
                 selectedMarkupAnnotationID = nil
                 refreshOverlays()
-                return
+                // Dismiss a text box without inserting another one. For drawing
+                // tools this same press can start the next stroke on empty space.
+                if markupTool == .text || markupTool == .select { return }
             }
             if markupTool != .select, markupRect.contains(globalPoint) {
                 dragStart = globalPoint
@@ -540,8 +542,8 @@ final class AreaSelectionSession {
                     let annotation = draftMarkupAnnotation.tool.sharesEditorGeometry ? draftMarkupAnnotation : draftMarkupAnnotation.clamped(to: markupRect)
                     pushUndoSnapshot()
                     markupAnnotations.append(annotation)
+                    selectedMarkupAnnotationID = annotation.id
                     if annotation.tool == .text {
-                        selectedMarkupAnnotationID = annotation.id
                         beginTextEditing(annotationID: annotation.id, recordUndo: false)
                     }
                 }
@@ -551,6 +553,8 @@ final class AreaSelectionSession {
                 refreshOverlays()
                 return
             }
+            dragStart = nil
+            dragCurrent = nil
             if let markupBarRect, markupBarRect.contains(globalPoint) {
                 handleMarkupBarClick(globalPoint: globalPoint)
             } else if !markupRect.contains(globalPoint) {
@@ -572,12 +576,12 @@ final class AreaSelectionSession {
         }
 
         // A click (no meaningful drag): capture the window under the cursor.
-        if let window = window(at: globalPoint) {
+        if let selection = windowSelection(at: globalPoint) {
             if quickMarkupEnabled {
-                enterMarkupMode(rect: window.frame.integral)
+                enterMarkupMode(rect: selection.rect)
                 return
             }
-            finish(.window(window))
+            finish(.window(selection.window))
             return
         }
 
@@ -643,15 +647,26 @@ final class AreaSelectionSession {
     }
 
     private func updateHover(globalPoint: CGPoint) {
-        let window = window(at: globalPoint)
-        guard window != hoveredWindow else { return }
-        hoveredWindow = window
+        let rect = windowSelection(at: globalPoint)?.rect
+        guard rect != hoveredWindowRect else { return }
+        hoveredWindowRect = rect
         refreshOverlays()
     }
 
-    private func window(at point: CGPoint) -> WindowDescriptor? {
-        if let snapshotWindows { return snapshotWindows.first { $0.frame.contains(point) } }
-        return WindowEnumerator.window(at: point, excludedWindowNumbers: excludedWindowNumbers)
+    private func windowSelection(at point: CGPoint) -> (window: WindowDescriptor, rect: CGRect)? {
+        let hit: WindowDescriptor?
+        if let snapshotWindows {
+            hit = snapshotWindows.first { $0.frame.contains(point) }
+        } else {
+            hit = WindowEnumerator.window(at: point, excludedWindowNumbers: excludedWindowNumbers)
+        }
+        guard let window = hit else { return nil }
+        // Direct window capture uses the window ID. Quick markup crops desktop pixels.
+        guard quickMarkupEnabled else { return (window, window.frame) }
+        guard let rect = CaptureSnapshotGeometry.visibleWindowRect(
+            window.frame, at: point, screenFrames: NSScreen.screens.map(\.frame)
+        ) else { return nil }
+        return (window, rect)
     }
 
     var showsFrozenDesktop: Bool { !scrollingModeEnabled }
@@ -681,7 +696,7 @@ final class AreaSelectionSession {
     }
 
     private func enterMarkupMode(rect: CGRect) {
-        hoveredWindow = nil
+        hoveredWindowRect = nil
         isDragging = false
         dragStart = nil
         dragCurrent = nil
@@ -780,7 +795,7 @@ final class AreaSelectionSession {
     }
 
     private var propertyBarSize: CGSize {
-        if propertyTool == .text { return CGSize(width: 330, height: 76) }
+        if propertyTool == .text { return QuickMarkupPropertyBarLayout.textBarSize }
         if propertyTool?.usesStrokeWidthDots == true {
             return QuickMarkupPropertyBarLayout(sizeCount: AnnotationDefaults.quickMarkupLineWidths.count).size
         }
@@ -813,8 +828,8 @@ final class AreaSelectionSession {
         defer {
             cursor(at: globalPoint).set()
         }
-        if propertyTool == .text, globalPoint.y < rect.maxY - 42 {
-            guard let filled = QuickMarkupPropertyBarLayout.textStyle(at: globalPoint, in: rect) else { return }
+        if propertyTool == .text, let filled = QuickMarkupPropertyBarLayout.textStyle(at: globalPoint, in: rect) {
+            guard filled != currentPropertyTextFilled else { return }
             let style = AnnotationTextRenderer.style(filled: filled, color: currentMarkupColor, fillColor: currentMarkupTextFillColor)
             currentMarkupColor = style.color
             currentMarkupTextColor = style.color
@@ -823,7 +838,6 @@ final class AreaSelectionSession {
             refreshOverlays()
             return
         }
-        let rect = propertyTool == .text ? QuickMarkupPropertyBarLayout.textControls(in: rect) : rect
         let relativeX = globalPoint.x - rect.minX
         if propertyTool == .blur {
             currentMosaicIntensity = min(max((relativeX - 142) / 112, 0), 1)
@@ -905,10 +919,9 @@ final class AreaSelectionSession {
             return
         }
 
-        let text = propertyTool == .text
-        let values = text ? QuickMarkupPropertyBarLayout.fontSizes : AnnotationDefaults.quickMarkupLineWidths
+        let values = propertyTool == .text ? QuickMarkupPropertyBarLayout.fontSizes : AnnotationDefaults.quickMarkupLineWidths
         hoveredPropertyIndex = QuickMarkupPropertyBarLayout(sizeCount: values.count)
-            .sizeIndex(at: point, in: text ? QuickMarkupPropertyBarLayout.textControls(in: rect) : rect)
+            .sizeIndex(at: point, in: rect)
     }
 
     func clearBarHover() {
@@ -1107,6 +1120,11 @@ final class AreaSelectionSession {
         propertyTool = annotation.tool
         currentMarkupColor = annotation.color
         currentMarkupLineWidth = annotation.lineWidth
+        if annotation.tool == .blur { currentMosaicIntensity = annotation.mosaicIntensity }
+        if annotation.tool == .highlighter {
+            currentHighlightShape = annotation.highlightShape
+            currentHighlightOpacity = annotation.highlightOpacity
+        }
         if annotation.tool == .text {
             currentMarkupTextColor = annotation.color
             currentMarkupFontSize = annotation.fontSize
@@ -1122,6 +1140,11 @@ final class AreaSelectionSession {
             guard annotation.id == selectedMarkupAnnotationID else { return annotation }
             if annotation.tool == .text {
                 return annotation.withTextAppearance(color: currentMarkupColor, fontSize: currentMarkupFontSize, fillColor: currentMarkupTextFillColor)
+            }
+            if annotation.tool == .blur || annotation.tool == .highlighter {
+                return annotation.withEffects(mosaicIntensity: currentMosaicIntensity,
+                                              highlightOpacity: currentHighlightOpacity,
+                                              highlightShape: currentHighlightShape)
             }
             return annotation.withStyle(color: currentMarkupColor, lineWidth: currentMarkupLineWidth, fontSize: currentMarkupFontSize)
         }
@@ -1311,34 +1334,25 @@ final class AreaSelectionSession {
     }
 
     private func hitAnnotationHandle(at point: CGPoint) -> (id: UUID, handle: OverlayAnnotationHandle, annotation: OverlayMarkupAnnotation)? {
-        let radius: CGFloat = 10
-        for annotation in markupAnnotations.reversed() {
-            if annotation.tool == .arrow {
-                if let handle = annotation.arrowGeometry.hitHandle(at: point) {
-                    return (annotation.id, OverlayAnnotationHandle(arrowHandle: handle), annotation)
-                }
-                continue
-            }
-            guard annotation.id == selectedMarkupAnnotationID else { continue }
-            if annotation.tool == .line {
-                if let handle = annotation.arrowGeometry.hitHandle(at: point) {
-                    return (annotation.id, OverlayAnnotationHandle(arrowHandle: handle), annotation)
-                }
-                continue
-            }
-            if annotation.tool == .rectangle || annotation.tool == .oval {
-                if let handle = AnnotationShapeGeometry.hitHandle(at: point, rect: annotation.rect, flipped: false, kind: annotation.tool == .oval ? .oval : .rectangle) {
-                    return (annotation.id, OverlayAnnotationHandle(shapeHandle: handle), annotation)
-                }
-                continue
-            }
+        guard let id = selectedMarkupAnnotationID,
+              let annotation = markupAnnotations.first(where: { $0.id == id }) else { return nil }
+        switch annotation.tool {
+        case .arrow, .line:
+            guard let handle = annotation.arrowGeometry.hitHandle(at: point) else { return nil }
+            return (id, OverlayAnnotationHandle(arrowHandle: handle), annotation)
+        case .rectangle, .oval:
+            let kind: AnnotationShapeKind = annotation.tool == .oval ? .oval : .rectangle
+            guard let handle = AnnotationShapeGeometry.hitHandle(at: point, rect: annotation.rect,
+                                                                 flipped: false, kind: kind) else { return nil }
+            return (id, OverlayAnnotationHandle(shapeHandle: handle), annotation)
+        default:
             for (handle, anchor) in annotation.handlePoints {
-                if abs(point.x - anchor.x) <= radius && abs(point.y - anchor.y) <= radius {
-                    return (annotation.id, handle, annotation)
+                if abs(point.x - anchor.x) <= 10 && abs(point.y - anchor.y) <= 10 {
+                    return (id, handle, annotation)
                 }
             }
+            return nil
         }
-        return nil
     }
 
     private func hitAnnotation(at point: CGPoint) -> UUID? {
@@ -1667,10 +1681,6 @@ private final class AreaSelectionView: NSView, NSTextViewDelegate {
         editor.isRichText = false
         editor.importsGraphics = false
         editor.allowsUndo = true
-        editor.textContainerInset = NSSize(width: 14, height: 8)
-        editor.textContainer?.lineFragmentPadding = 0
-        editor.isHorizontallyResizable = true
-        editor.isVerticallyResizable = true
         editor.string = annotation.text
         configureTextEditor(editor, annotation: annotation)
         editor.onCommit = { [weak self] in self?.endTextEditing(commit: true) }
@@ -1684,9 +1694,6 @@ private final class AreaSelectionView: NSView, NSTextViewDelegate {
             }
         }
         wantsLayer = true
-        editor.wantsLayer = true
-        editor.layer?.cornerRadius = 8
-        editor.layer?.backgroundColor = annotation.textFillColor.cgColor
         addSubview(editor)
         activeTextEditor = editor
         window?.makeFirstResponder(editor)
@@ -1994,7 +2001,7 @@ private final class AreaSelectionView: NSView, NSTextViewDelegate {
         let slots = QuickMarkupBarSlot.layout(in: rect)
         for slot in slots {
             if slot.kind == .separator {
-                drawToolbarSeparator(in: slot.rect)
+                drawToolbarSeparator(at: CGPoint(x: slot.rect.midX, y: slot.rect.midY))
                 continue
             }
             if slot.kind == .dragHandle {
@@ -2050,7 +2057,6 @@ private final class AreaSelectionView: NSView, NSTextViewDelegate {
         if session?.activePropertyTool == .text {
             drawTextStyleButtons(in: rect)
         }
-        let rect = session?.activePropertyTool == .text ? QuickMarkupPropertyBarLayout.textControls(in: rect) : rect
         let swatches = QuickMarkupPropertyBarLayout.swatches
         for (index, color) in swatches.enumerated() {
             let center = QuickMarkupPropertyBarLayout.swatchCenter(at: index, in: rect)
@@ -2067,12 +2073,7 @@ private final class AreaSelectionView: NSView, NSTextViewDelegate {
             }
         }
 
-        NSColor.separatorColor.setStroke()
-        let separator = NSBezierPath()
-        separator.move(to: CGPoint(x: rect.minX + 190, y: rect.minY + 8))
-        separator.line(to: CGPoint(x: rect.minX + 190, y: rect.maxY - 8))
-        separator.lineWidth = 1
-        separator.stroke()
+        drawToolbarSeparator(at: CGPoint(x: rect.minX + 190, y: rect.midY))
 
         if session?.activePropertyTool?.usesStrokeWidthDots == true {
             let widthValues: [CGFloat] = AnnotationDefaults.quickMarkupLineWidths
@@ -2122,8 +2123,21 @@ private final class AreaSelectionView: NSView, NSTextViewDelegate {
     }
 
     private func drawTextStyleButtons(in rect: CGRect) {
-        QuickMarkupTextStyleRenderer.draw(in: rect, filled: session?.currentPropertyTextFilled ?? true,
-                                         hovering: session?.currentTextStyleHover)
+        guard let session else { return }
+        let plain = QuickMarkupPropertyBarLayout.textStyleRect(filled: false, in: rect)
+        drawToolbarSeparator(at: CGPoint(x: plain.minX - 7, y: rect.midY))
+        for filled in [false, true] {
+            let cell = QuickMarkupPropertyBarLayout.textStyleRect(filled: filled, in: rect)
+            let selected = session.currentPropertyTextFilled == filled
+            let hovered = session.currentTextStyleHover == filled
+            if selected || hovered {
+                (selected ? SnapUI.selected : SnapUI.hover).setFill()
+                NSBezierPath(roundedRect: cell.insetBy(dx: 1, dy: 0), xRadius: 9, yRadius: 9).fill()
+            }
+            let image = filled ? TextStylePreview.filled : TextStylePreview.plain
+            let ink = selected || hovered ? SnapUI.ink : SnapUI.ink.withAlphaComponent(0.55)
+            image.drawTemplate(centeredIn: cell, size: image.size, color: ink)
+        }
     }
 
     private func drawMosaicPropertyBar(in rect: CGRect) {
@@ -2212,9 +2226,9 @@ private final class AreaSelectionView: NSView, NSTextViewDelegate {
         }
     }
 
-    private func drawToolbarSeparator(in rect: CGRect) {
+    private func drawToolbarSeparator(at center: CGPoint) {
         SnapUI.hairline.setFill()
-        CGRect(x: rect.midX - 0.5, y: rect.midY - 9, width: 1, height: 18).fill()
+        CGRect(x: center.x - 0.5, y: center.y - 9, width: 1, height: 18).fill()
     }
 
     private func drawToolbarTooltip(_ title: String, anchoredTo itemRect: CGRect, in barRect: CGRect) {

@@ -1,6 +1,11 @@
 import AppKit
 
 enum AnnotationTextRenderer {
+    // Keep the glyph origin fixed when switching between plain and filled text.
+    private static let horizontalInset: CGFloat = 8
+    private static let verticalInset: CGFloat = 4
+    private static let cornerRadius: CGFloat = 6
+
     static func font(size: CGFloat, scale: CGFloat = 1) -> NSFont {
         let points = max(8, size) * scale
         return NSFont(name: "PingFangSC-Regular", size: points) ?? NSFont.systemFont(ofSize: points, weight: .regular)
@@ -24,8 +29,8 @@ enum AnnotationTextRenderer {
         let measured = layoutText.boundingRect(
             with: CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font, .paragraphStyle: paragraph()]).size
-        return CGSize(width: max(1 * scale, ceil(width)) + 28 * scale,
-                      height: max(lineHeight(for: font), ceil(measured.height)) + 16 * scale)
+        return CGSize(width: max(1 * scale, ceil(width)) + 2 * horizontalInset * scale,
+                      height: max(lineHeight(for: font), ceil(measured.height)) + 2 * verticalInset * scale)
     }
 
     static func fittedRect(from start: CGPoint, to end: CGPoint, text: String, fontSize: CGFloat, within bounds: CGRect, scale: CGFloat = 1, isFlipped: Bool = true) -> CGRect {
@@ -38,8 +43,8 @@ enum AnnotationTextRenderer {
         }
         // A click places the insertion point, not the padded box's corner.
         // Align the first line's caret center to the click in either coordinate system.
-        let caretCenterFromTop = 8 * scale + lineHeight(for: font(size: fontSize, scale: scale)) / 2
-        return CGRect(x: start.x - 14 * scale,
+        let caretCenterFromTop = verticalInset * scale + lineHeight(for: font(size: fontSize, scale: scale)) / 2
+        return CGRect(x: start.x - horizontalInset * scale,
                       y: isFlipped ? start.y - caretCenterFromTop : start.y + caretCenterFromTop - size.height,
                       width: size.width, height: size.height)
     }
@@ -57,19 +62,20 @@ enum AnnotationTextRenderer {
     static func draw(_ text: String, in rect: CGRect, color: NSColor, fontSize: CGFloat, fillColor: NSColor = .clear, selected: Bool = false, scale: CGFloat = 1, magnification: CGFloat = 1) {
         if fillColor.alphaComponent > 0 {
             fillColor.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: 8 * scale, yRadius: 8 * scale).fill()
+            NSBezierPath(roundedRect: rect, xRadius: cornerRadius * scale, yRadius: cornerRadius * scale).fill()
         }
         if selected {
             let gap = 4 / magnification
-            let ring = NSBezierPath(roundedRect: rect.insetBy(dx: -gap, dy: -gap), xRadius: 8 * scale + gap, yRadius: 8 * scale + gap)
+            let ring = NSBezierPath(roundedRect: rect.insetBy(dx: -gap, dy: -gap), xRadius: cornerRadius * scale + gap, yRadius: cornerRadius * scale + gap)
             NSColor.controlAccentColor.setStroke()
             ring.lineWidth = 1.8 / magnification
             ring.stroke()
         }
         guard !text.isEmpty else { return }
         let font = font(size: fontSize, scale: scale)
-        let height = boxSize(for: text, fontSize: fontSize, scale: scale).height - 16 * scale
-        let content = CGRect(x: rect.minX + 14 * scale, y: rect.midY - height / 2, width: max(1, rect.width - 28 * scale), height: height)
+        let height = boxSize(for: text, fontSize: fontSize, scale: scale).height - 2 * verticalInset * scale
+        let content = CGRect(x: rect.minX + horizontalInset * scale, y: rect.midY - height / 2,
+                             width: max(1, rect.width - 2 * horizontalInset * scale), height: height)
         text.draw(in: content, withAttributes: [.font: font, .foregroundColor: color, .paragraphStyle: paragraph()])
     }
 
@@ -87,13 +93,13 @@ enum AnnotationTextRenderer {
         editor.customCaretColor = color
         editor.typingAttributes = attributes
         editor.textStorage?.setAttributes(attributes, range: NSRange(location: 0, length: (editor.string as NSString).length))
-        editor.textContainerInset = CGSize(width: 14 * scale, height: 8 * scale)
+        editor.textContainerInset = CGSize(width: horizontalInset * scale, height: verticalInset * scale)
         editor.textContainer?.lineFragmentPadding = 0
         editor.textContainer?.widthTracksTextView = false
         editor.textContainer?.heightTracksTextView = false
         editor.textContainer?.containerSize = CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         editor.wantsLayer = true
-        editor.layer?.cornerRadius = 8 * scale
+        editor.layer?.cornerRadius = cornerRadius * scale
         editor.layer?.borderWidth = 0
         editor.layer?.backgroundColor = fillColor.cgColor
         updateSelectionRing(editor, scale: scale, magnification: magnification)
@@ -106,7 +112,7 @@ enum AnnotationTextRenderer {
         editor.layer?.masksToBounds = false
         let ring = editor.selectionRingLayer
         ring.frame = frame
-        ring.path = CGPath(roundedRect: ringRect, cornerWidth: 8 * scale + gap, cornerHeight: 8 * scale + gap, transform: nil)
+        ring.path = CGPath(roundedRect: ringRect, cornerWidth: cornerRadius * scale + gap, cornerHeight: cornerRadius * scale + gap, transform: nil)
         ring.fillColor = NSColor.clear.cgColor
         ring.strokeColor = NSColor.controlAccentColor.cgColor
         ring.lineWidth = width

@@ -2,6 +2,14 @@ import AppKit
 
 /// The visible desktop and exported region must come from the same immutable frame.
 enum CaptureSnapshotGeometry {
+    // Match the highlight on the pointer's display before movement constraints
+    // can translate an offscreen window to preserve its original dimensions.
+    static func visibleWindowRect(_ window: CGRect, at point: CGPoint, screenFrames: [CGRect]) -> CGRect? {
+        guard let screen = screenFrames.first(where: { $0.contains(point) }) else { return nil }
+        let visible = window.intersection(screen)
+        return visible.isEmpty ? nil : visible.integral
+    }
+
     static func crop(_ image: CGImage, sourceRect: CGRect, to rect: CGRect) -> CGImage? {
         guard sourceRect.width > 0, sourceRect.height > 0, rect.width > 0, rect.height > 0,
               sourceRect.contains(rect) else { return nil }

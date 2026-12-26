@@ -3,6 +3,7 @@ import AppKit
 @main
 struct CaptureSnapshotTests {
     static func main() throws {
+        checkWindowSelection()
         let sourceRect = CGRect(x: -100, y: -200, width: 200, height: 200)
         for scale in [1, 2] {
             let bitmap = render(width: 200 * scale, height: 200 * scale) {
@@ -40,6 +41,26 @@ struct CaptureSnapshotTests {
             }
         }
         print("Frozen capture passed: global/negative-origin screen crops, 1x/2x pixels, opaque selection, stable redraws, and live scrolling fallback.")
+    }
+
+    static func checkWindowSelection() {
+        let primary = CGRect(x: 0, y: 0, width: 1200, height: 800)
+        let left = CGRect(x: -1000, y: -200, width: 1000, height: 800)
+        let window = CGRect(x: 870, y: -180, width: 640, height: 440)
+        let visible = CaptureSnapshotGeometry.visibleWindowRect(window, at: CGPoint(x: 900, y: 100), screenFrames: [primary])
+        precondition(visible == CGRect(x: 870, y: 0, width: 330, height: 260), "Never translate a clipped window to fit")
+
+        let spanning = CGRect(x: -300, y: 100, width: 700, height: 600)
+        for screens in [[primary, left], [left, primary]] {
+            let onLeft = CaptureSnapshotGeometry.visibleWindowRect(spanning, at: CGPoint(x: -50, y: 200), screenFrames: screens)
+            let onRight = CaptureSnapshotGeometry.visibleWindowRect(spanning, at: CGPoint(x: 0, y: 200), screenFrames: screens)
+            precondition(onLeft == CGRect(x: -300, y: 100, width: 300, height: 500))
+            precondition(onRight == CGRect(x: 0, y: 100, width: 400, height: 600))
+            precondition(CaptureSnapshotGeometry.visibleWindowRect(spanning, at: CGPoint(x: -50, y: 650), screenFrames: screens) == nil)
+        }
+        let inside = CGRect(x: 100, y: 100, width: 300, height: 300)
+        precondition(CaptureSnapshotGeometry.visibleWindowRect(inside, at: CGPoint(x: 200, y: 200), screenFrames: [primary]) == inside)
+        print("Window selection passed: bottom-right overflow, offset displays, seam, gap and fully visible window.")
     }
 
     static func render(width: Int, height: Int, draw: () -> Void) -> NSBitmapImageRep {
