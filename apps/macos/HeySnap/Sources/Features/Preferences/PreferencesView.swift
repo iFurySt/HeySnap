@@ -14,11 +14,11 @@ private enum PreferencesPage: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var symbolName: String {
+    var icon: SnapIcon {
         switch self {
-        case .general: return "gearshape"
-        case .hotKeys: return "keyboard"
-        case .about: return "info.circle"
+        case .general: return .settings
+        case .hotKeys: return .keyboard
+        case .about: return .info
         }
     }
 }
@@ -246,31 +246,51 @@ private final class MainWindowSizingView: NSView {
 private struct SidebarView: View {
     @Binding var selectedPage: PreferencesPage?
 
-    var body: some View {
-        List(selection: $selectedPage) {
-            Section {
-                ForEach(PreferencesPage.allCases) { page in
-                    Label(page.rawValue, systemImage: page.symbolName)
-                        .tag(page)
-                }
-            }
-        }
-        .listStyle(.sidebar)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            SidebarLogoView()
-                .padding(.top, 8)
-                .padding(.bottom, 18)
-                .frame(maxWidth: .infinity, alignment: .center)
-        }
-    }
-}
+    @State private var hoveredPage: PreferencesPage?
 
-private struct SidebarLogoView: View {
     var body: some View {
-        Text("Hey Snap")
-            .font(.system(size: 24, weight: .semibold))
-            .foregroundStyle(.primary)
-            .accessibilityLabel("HeySnap")
+        VStack(alignment: .leading, spacing: 3) {
+            Text("HeySnap")
+                .font(.system(size: 19, weight: .semibold))
+                .padding(.horizontal, 10)
+                .padding(.top, 10)
+                .padding(.bottom, 15)
+            ForEach(PreferencesPage.allCases) { page in
+                let selected = selectedPage == page
+                Button {
+                    selectedPage = page
+                } label: {
+                    HStack(spacing: 9) {
+                        page.icon.view()
+                        Text(page.rawValue).font(.system(size: 14))
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .foregroundStyle(Palette.accent.opacity(selected ? 1 : 0.8))
+                    .background {
+                        if selected || hoveredPage == page {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(Palette.accent.opacity(selected ? 0.065 : 0.035))
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { inside in hoveredPage = inside ? page : nil }
+                .accessibilityLabel(page.rawValue)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color(nsColor: SnapUI.sidebar))
+        .onMoveCommand { direction in
+            guard direction == .up || direction == .down else { return }
+            let pages = PreferencesPage.allCases
+            let index = (pages.firstIndex(of: selectedPage ?? .general) ?? 0) + (direction == .up ? -1 : 1)
+            if pages.indices.contains(index) { selectedPage = pages[index] }
+        }
     }
 }
 
@@ -322,31 +342,22 @@ private struct SettingsPage<Content: View>: View {
 
 private struct SettingsSection<Content: View>: View {
     let title: String
-    let symbolName: String
+    let icon: SnapIcon
     @ViewBuilder var content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Image(systemName: symbolName)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 18)
-
+                icon.view(size: 19)
                 Text(title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.primary)
+                    .font(.system(size: 16, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
             }
-            .padding(.leading, 4)
+            .foregroundStyle(Palette.accent)
+            .padding(.bottom, 3)
 
             VStack(spacing: 0) {
                 content
-            }
-            .background(Palette.cardBackground, in: RoundedRectangle(cornerRadius: Metrics.cardCornerRadius, style: .continuous))
-            .clipShape(RoundedRectangle(cornerRadius: Metrics.cardCornerRadius, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: Metrics.cardCornerRadius, style: .continuous)
-                    .stroke(Palette.cardBorder, lineWidth: Metrics.hairline)
             }
         }
     }
@@ -361,7 +372,7 @@ private struct SettingsRow<Control: View>: View {
         HStack(alignment: .center, spacing: 18) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.system(size: 13.8, weight: .medium))
+                    .font(.system(size: 14))
                     .foregroundStyle(.primary)
 
                 if let subtitle {
@@ -377,7 +388,6 @@ private struct SettingsRow<Control: View>: View {
 
             control
         }
-        .padding(.horizontal, 14)
         .padding(.vertical, subtitle == nil ? 8 : 10)
         .frame(
             maxWidth: .infinity,
@@ -387,23 +397,24 @@ private struct SettingsRow<Control: View>: View {
     }
 }
 
-private struct CompactSettingsRow<Control: View>: View {
-    let title: String
-    @ViewBuilder var control: Control
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 14) {
-            Text(title)
-                .font(.system(size: 12.6, weight: .regular))
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            control
+private struct FormatToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            HStack(spacing: 3) {
+                if configuration.isOn { SnapIcon.done.view(size: 14) }
+                configuration.label
+            }
+            .font(.system(size: 12, weight: .medium))
+            .frame(width: 66, height: 28)
+            .foregroundStyle(configuration.isOn ? Palette.accent : .secondary)
+            .background(configuration.isOn ? Palette.controlBackground : .clear, in: Capsule())
+            .overlay { Capsule().strokeBorder(Palette.controlBorder, lineWidth: 0.75) }
+            .contentShape(Capsule())
         }
-        .padding(.leading, 28)
-        .padding(.trailing, 14)
-        .padding(.vertical, 6)
-        .frame(maxWidth: .infinity, minHeight: Metrics.compactRowMinHeight, alignment: .leading)
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
     }
 }
 
@@ -412,7 +423,6 @@ private struct SettingsSeparator: View {
         Rectangle()
             .fill(Palette.separator)
             .frame(height: Metrics.hairline)
-            .padding(.leading, 14)
     }
 }
 
@@ -422,7 +432,7 @@ private struct GeneralSettingsView: View {
 
     var body: some View {
         SettingsPage {
-            SettingsSection(title: "Storage", symbolName: "folder") {
+            SettingsSection(title: "Storage", icon: .folder) {
                 SettingsRow(
                     title: "Save location"
                 ) {
@@ -442,15 +452,12 @@ private struct GeneralSettingsView: View {
                 }
 
                 if settings.saveFormatMode == .automatic {
-                    ForEach(ScreenshotOutputFormat.allCases) { format in
-                        SettingsSeparator()
-
-                        CompactSettingsRow(title: format.displayName) {
-                            Toggle(format.displayName, isOn: automaticFormatBinding(for: format))
-                                .labelsHidden()
-                                .toggleStyle(.switch)
-                                .controlSize(.small)
-                                .tint(Palette.switchOnTint)
+                    SettingsRow(title: "Allowed formats") {
+                        HStack(spacing: 6) {
+                            ForEach(ScreenshotOutputFormat.allCases) { format in
+                                Toggle(format.displayName, isOn: automaticFormatBinding(for: format))
+                                    .toggleStyle(FormatToggleStyle())
+                            }
                         }
                     }
                 }
@@ -458,10 +465,10 @@ private struct GeneralSettingsView: View {
                 SettingsSeparator()
 
                 SettingsRow(
-                    title: "Resize retina screenshots",
+                    title: "Resize Retina screenshots",
                     subtitle: "Downscale Retina captures to 1x when saving."
                 ) {
-                    Toggle("Resize retina screenshots", isOn: $settings.resizeRetinaScreenshots)
+                    Toggle("Resize Retina screenshots", isOn: $settings.resizeRetinaScreenshots)
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .controlSize(.small)
@@ -469,23 +476,23 @@ private struct GeneralSettingsView: View {
                 }
             }
 
-            SettingsSection(title: "Window Screenshot Background", symbolName: "macwindow") {
+            SettingsSection(title: "Window screenshot background", icon: .desktop) {
                 WindowBackgroundPicker(selection: $settings.windowScreenshotBackground)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 12)
+                    .padding(.vertical, 6)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            SettingsSection(title: "Permissions", symbolName: "lock.shield") {
+            SettingsSection(title: "Permissions", icon: .permissions) {
                 SettingsRow(
                     title: "Screen Recording",
                     subtitle: "Required to capture the screen."
                 ) {
                     HStack(spacing: 10) {
-                        Label(
-                            screenshotService.hasScreenRecordingPermission ? "Granted" : "Required",
-                            systemImage: screenshotService.hasScreenRecordingPermission ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
-                        )
+                        Label {
+                            Text(screenshotService.hasScreenRecordingPermission ? "Granted" : "Required")
+                        } icon: {
+                            (screenshotService.hasScreenRecordingPermission ? SnapIcon.granted : .required).view(size: 16)
+                        }
                         .foregroundStyle(screenshotService.hasScreenRecordingPermission ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
 
                         if !screenshotService.hasScreenRecordingPermission {
@@ -550,7 +557,7 @@ private struct WindowBackgroundOptionButton: View {
                     .clipShape(previewShape)
                     .overlay {
                         previewShape
-                            .strokeBorder(previewBorder, lineWidth: isSelected ? 3 : Metrics.hairline)
+                            .strokeBorder(previewBorder, lineWidth: isSelected ? 2 : Metrics.hairline)
                     }
 
                 Text(option.displayName)
@@ -569,7 +576,7 @@ private struct WindowBackgroundOptionButton: View {
 
     private var previewBorder: Color {
         if isSelected {
-            return Color(nsColor: .controlAccentColor)
+            return Palette.accent
         }
         if isHovering {
             return Palette.previewHoverBorder
@@ -717,7 +724,7 @@ private struct SaveFormatModePicker: View {
     @ObservedObject var settings: AppSettings
 
     var body: some View {
-        NativePopupButton(selection: $settings.saveFormatMode, options: ScreenshotSaveFormatMode.allCases)
+        SettingsMenu(title: "Save format", selection: $settings.saveFormatMode, options: ScreenshotSaveFormatMode.allCases)
             .frame(width: Metrics.popupControlWidth, height: Metrics.controlHeight, alignment: .trailing)
     }
 }
@@ -726,118 +733,50 @@ private struct PostCaptureActionPicker: View {
     @ObservedObject var settings: AppSettings
 
     var body: some View {
-        NativePopupButton(selection: $settings.postCaptureAction, options: PostCaptureAction.allCases)
+        SettingsMenu(title: "After capture", selection: $settings.postCaptureAction, options: PostCaptureAction.allCases)
             .frame(width: Metrics.popupControlWidth, height: Metrics.controlHeight, alignment: .trailing)
     }
 }
 
-private protocol PopupDisplayOption: CaseIterable, Equatable {
-    var rawValue: String { get }
+private protocol PopupDisplayOption: Hashable {
     var displayName: String { get }
 }
 
 extension ScreenshotSaveFormatMode: PopupDisplayOption {}
 extension PostCaptureAction: PopupDisplayOption {}
 
-private struct NativePopupButton<Option: PopupDisplayOption>: NSViewRepresentable {
+private struct SettingsMenu<Option: PopupDisplayOption>: View {
+    let title: String
     @Binding var selection: Option
     let options: [Option]
+    @State private var hovering = false
 
-    func makeNSView(context: Context) -> HoverTrackingPopUpButton {
-        let popupButton = HoverTrackingPopUpButton(frame: .zero, pullsDown: false)
-        popupButton.controlSize = .large
-        popupButton.bezelStyle = .rounded
-        popupButton.font = Metrics.settingsControlFont
-        popupButton.menu?.autoenablesItems = false
-        popupButton.target = context.coordinator
-        popupButton.action = #selector(Coordinator.selectionDidChange(_:))
-        popupButton.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        popupButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        populate(popupButton)
-        if let cell = popupButton.cell {
-            cell.font = Metrics.settingsControlFont
-            cell.lineBreakMode = .byTruncatingMiddle
-        }
-        return popupButton
-    }
-
-    func updateNSView(_ popupButton: HoverTrackingPopUpButton, context: Context) {
-        context.coordinator.selection = $selection
-        context.coordinator.options = options
-        if popupButton.numberOfItems != options.count {
-            populate(popupButton)
-        }
-
-        if let selectedIndex = options.firstIndex(of: selection),
-           popupButton.indexOfSelectedItem != selectedIndex {
-            popupButton.selectItem(at: selectedIndex)
-        }
-
-        if let cell = popupButton.cell {
-            cell.font = Metrics.settingsControlFont
-            cell.lineBreakMode = .byTruncatingMiddle
-        }
-    }
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(selection: $selection, options: options)
-    }
-
-    private func populate(_ popupButton: NSPopUpButton) {
-        popupButton.removeAllItems()
-        for option in options {
-            popupButton.addItem(withTitle: option.displayName)
-            popupButton.lastItem?.representedObject = option.rawValue
-        }
-    }
-
-    final class Coordinator: NSObject {
-        var selection: Binding<Option>
-        var options: [Option]
-
-        init(selection: Binding<Option>, options: [Option]) {
-            self.selection = selection
-            self.options = options
-        }
-
-        @objc func selectionDidChange(_ sender: NSPopUpButton) {
-            let selectedIndex = sender.indexOfSelectedItem
-            guard options.indices.contains(selectedIndex) else {
-                return
+    var body: some View {
+        Menu {
+            Picker(title, selection: $selection) {
+                ForEach(options, id: \.self) { option in
+                    Text(option.displayName).tag(option)
+                }
             }
-            selection.wrappedValue = options[selectedIndex]
+            .pickerStyle(.inline)
+        } label: {
+            HStack(spacing: 6) {
+                Text(selection.displayName).lineLimit(1)
+                Spacer(minLength: 0)
+                SnapIcon.chevron.view(size: 16)
+            }
+            .font(.system(size: 13))
+            .foregroundStyle(Palette.accent)
+            .padding(.horizontal, 12)
+            .frame(height: Metrics.controlHeight)
+            .background(hovering ? Palette.controlHoverBackground : Palette.controlBackground, in: Capsule())
+            .contentShape(Capsule())
         }
-    }
-}
-
-private final class HoverTrackingPopUpButton: NSPopUpButton {
-    private var trackingArea: NSTrackingArea?
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingArea {
-            removeTrackingArea(trackingArea)
-        }
-
-        let newTrackingArea = NSTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-            owner: self
-        )
-        addTrackingArea(newTrackingArea)
-        trackingArea = newTrackingArea
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        super.mouseEntered(with: event)
-        wantsLayer = true
-        layer?.cornerRadius = Metrics.controlCornerRadius
-        layer?.backgroundColor = Palette.controlHoverNS.cgColor
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        super.mouseExited(with: event)
-        layer?.backgroundColor = nil
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .onHover { hovering = $0 }
+        .accessibilityLabel(title)
+        .accessibilityValue(selection.displayName)
     }
 }
 
@@ -855,22 +794,14 @@ private struct SaveLocationButton: View {
                 .foregroundStyle(.primary)
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 12)
                 .frame(
-                    minWidth: 120,
-                    idealWidth: nil,
-                    maxWidth: 220,
-                    minHeight: Metrics.compactControlHeight,
-                    idealHeight: Metrics.compactControlHeight,
-                    maxHeight: Metrics.compactControlHeight,
-                    alignment: .center
+                    width: Metrics.popupControlWidth,
+                    height: Metrics.controlHeight,
+                    alignment: .leading
                 )
-                .fixedSize(horizontal: true, vertical: false)
-                .background(locationBackground, in: RoundedRectangle(cornerRadius: Metrics.controlCornerRadius, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: Metrics.controlCornerRadius, style: .continuous)
-                        .stroke(Palette.controlBorder, lineWidth: Metrics.hairline)
-                }
+                .background(locationBackground, in: Capsule())
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Choose save location")
@@ -899,7 +830,7 @@ private struct HotKeysSettingsView: View {
 
     var body: some View {
         SettingsPage {
-            SettingsSection(title: "Keyboard shortcuts", symbolName: "keyboard") {
+            SettingsSection(title: "Keyboard shortcuts", icon: .keyboard) {
                 SettingsRow(
                     title: "Current screen",
                     subtitle: "Capture the screen under the mouse."
@@ -965,7 +896,7 @@ private struct AboutSettingsView: View {
 
     var body: some View {
         SettingsPage {
-            SettingsSection(title: "About", symbolName: "info.circle") {
+            SettingsSection(title: "About", icon: .info) {
                 HStack(spacing: 14) {
                     AppIconMark()
 
@@ -980,7 +911,6 @@ private struct AboutSettingsView: View {
 
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 14)
                 .padding(.vertical, 14)
 
                 SettingsSeparator()
@@ -991,7 +921,7 @@ private struct AboutSettingsView: View {
                 }
             }
 
-            SettingsSection(title: "Updates", symbolName: "arrow.triangle.2.circlepath") {
+            SettingsSection(title: "Updates", icon: .updates) {
                 SettingsRow(
                     title: "Check for updates",
                     subtitle: "Uses the signed appcast published with GitHub Releases."
@@ -999,6 +929,8 @@ private struct AboutSettingsView: View {
                     Button("Check Now") {
                         updateController.checkForUpdates()
                     }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
                     .disabled(!updateController.canCheckForUpdates)
                 }
 
@@ -1057,18 +989,14 @@ private struct AppIconMark: View {
 }
 
 private enum Metrics {
-    static let sidebarWidth: CGFloat = 160
-    static let pagePadding: CGFloat = 20
+    static let sidebarWidth: CGFloat = 172
+    static let pagePadding: CGFloat = 26
     static let pageMaxWidth: CGFloat = 720
-    static let sectionSpacing: CGFloat = 20
-    static let cardCornerRadius: CGFloat = 10
+    static let sectionSpacing: CGFloat = 28
     static let rowMinHeight: CGFloat = 52
     static let compactPrimaryRowMinHeight: CGFloat = 44
-    static let compactRowMinHeight: CGFloat = 34
-    static let controlHeight: CGFloat = 34
-    static let compactControlHeight: CGFloat = 28
-    static let controlCornerRadius: CGFloat = 6
-    static let popupControlWidth: CGFloat = 120
+    static let controlHeight: CGFloat = 32
+    static let popupControlWidth: CGFloat = 210
     static let windowBackgroundTileWidth: CGFloat = 96
     static let windowBackgroundPreviewWidth: CGFloat = 88
     static let windowBackgroundPreviewHeight: CGFloat = 60
@@ -1077,21 +1005,17 @@ private enum Metrics {
     static let windowBackgroundChromeWidth: CGFloat = 60
     static let windowBackgroundChromeHeight: CGFloat = 34
     static let hairline: CGFloat = 0.5
-    static var settingsControlFont: NSFont { NSFont.systemFont(ofSize: 13.2) }
 }
 
 private enum Palette {
-    static let accent = Color(nsColor: dynamic(light: 0x25262B, dark: 0xF0F1F3))
-    static let pageBackground = Color(nsColor: dynamic(light: 0xF6F5F4, dark: 0x1B1C1F))
-    static let cardBackground = Color(nsColor: dynamic(light: 0xFFFFFF, dark: 0x1F2024))
-    static let cardBorder = Color(nsColor: dynamic(light: 0xE3E4E7, dark: 0x34363B))
-    static let controlBackground = Color(nsColor: dynamic(light: 0xF0F1F3, dark: 0x303238))
-    static let controlHoverBackground = Color(nsColor: controlHoverNS)
-    static let controlPressedBackground = Color(nsColor: dynamic(light: 0xE4E5E8, dark: 0x454850))
-    static let controlBorder = Color(nsColor: dynamic(light: 0xE6E7EA, dark: 0x3A3C42))
-    static let switchOnTint = Color(nsColor: dynamic(light: 0x2F3034, dark: 0x111214))
-    static let separator = Color(nsColor: dynamic(light: 0xECEDEF, dark: 0x2D2F34))
-    static let controlHoverNS = dynamic(light: 0xE9EAED, dark: 0x3A3C43)
+    static let accent = Color(nsColor: SnapUI.ink)
+    static let pageBackground = Color(nsColor: SnapUI.canvas)
+    static let controlBackground = Color(nsColor: SnapUI.hover)
+    static let controlHoverBackground = Color(nsColor: SnapUI.selected)
+    static let controlPressedBackground = accent.opacity(0.16)
+    static let controlBorder = Color(nsColor: SnapUI.hairline)
+    static let switchOnTint = accent
+    static let separator = Color(nsColor: SnapUI.hairline)
     static let previewBorder = Color(nsColor: dynamic(light: 0xB8BCC4, dark: 0x51545C))
     static let previewHoverBorder = Color(nsColor: dynamic(light: 0x8F949D, dark: 0x6A6E78))
     static let checkerLight = Color(nsColor: dynamic(light: 0xD7D9DE, dark: 0x4A4D55))

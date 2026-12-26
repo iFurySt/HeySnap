@@ -5,7 +5,9 @@ check_dir="${repo_root}/.build/macos/scrolling-capture-checks"
 mkdir -p "${check_dir}"
 sources=()
 while IFS= read -r source; do sources+=("${source}"); done < <(find "${repo_root}/packages/HeySnapCore/Sources" -name '*.swift' -print)
+ditto "${repo_root}/apps/macos/HeySnap/Resources/Icons" "${check_dir}/Icons"
 swiftc "${sources[@]}" \
+  "${repo_root}"/apps/macos/HeySnap/Sources/Features/Design/*.swift \
   "${repo_root}"/apps/macos/HeySnap/Sources/Features/Annotations/*.swift \
   "${repo_root}"/apps/macos/HeySnap/Sources/Features/Capture/*.swift \
   "${repo_root}/apps/macos/HeySnap/Tests/ScrollingCaptureWorkflowTests.swift" \

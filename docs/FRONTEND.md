@@ -1,33 +1,38 @@
 # 前端协作说明
 
-HeySnap 当前的界面由 `apps/macos/HeySnap/` 下的原生 macOS SwiftUI Preference 窗口和 AppKit 截图编辑器组成。
+HeySnap 当前的界面由 `apps/macos/HeySnap/` 下的原生 macOS SwiftUI Preference 窗口、AppKit 截图浮层和编辑器组成。
+
+## 共用视觉规范
+
+- 参考 ChatGPT 桌面端的中性色、留白和主操作层级。使用 `Features/Design/SnapUI.swift` 的动态颜色与 `SnapIcon`，AppKit 与 SwiftUI 共用 `Resources/Icons` 的本地模板图。来源及许可见 [供应链说明](SUPPLY_CHAIN_SECURITY.md)。保留 HeySnap 自身的应用图标和品牌。
+- 主操作用黑白反色圆钮，工具用单色轮廓，悬停用浅底，选中用更深的底色。主栏和编辑器共用标注、OCR 与保存图标。用户的标注颜色不随控件主题切换。
+- 框选与编辑器裁切使用黑白双线，保证明暗图片上的边缘可辨认。贴图关闭按钮、滚动截图启动和停止按钮也使用共用的动态颜色和图标。
 
 ## macOS Preference
 
-- 左侧侧边栏固定为 `General`、`HotKeys`、`About`，使用 macOS 原生 sidebar `List` 选中态，不加入登录或账号入口。
-- 右侧设置页复用 HeyYo macOS settings 的布局语言：浅灰页面背景、圆角卡片（10px）、section 标题带 SF Symbol、设置行左侧标题/副标题、右侧紧凑控件、行间 hairline 分隔线。
-- 卡片不要嵌套卡片；设置项保持单层列表，复杂控件优先放在行右侧。
-- `General > Storage` 包含 `After capture` 下拉、保存位置、保存格式和 `Resize retina screenshots` 开关；`After capture` 支持截图后自动保存到 Save location 或打开编辑器，Retina 开关只影响保存/导出写盘时的输出尺寸，不改变截图捕获或编辑器画布分辨率。
-- `General > Window Screenshot Background` 使用类似 System Settings Appearance 的原生大图选择器，包含 `Transparent`、`Shadow`、`Solid Color`、`Wallpaper` 四个选项；预览图由 SwiftUI 绘制，不依赖外部图片资产，内部窗口固定居中且保持平面风格。
+- 原生 NavigationSplitView 侧栏固定为 `General`、`HotKeys`、`About`。品牌左对齐，当前页使用圆角灰底，保留选中语义和方向键切换。
+- 详情页使用平铺分区、图标标题、细分隔线和右对齐的胶囊控件。设置页保留原生菜单、开关和快捷键录入。
+- `General > Storage` 包含保存位置、`After capture`、保存格式和 `Resize Retina screenshots` 开关。截图后可自动保存、打开快速标注条或进入编辑器。Auto 模式在 `Allowed formats` 行多选 PNG、JPEG、WebP，至少保留一种。Retina 开关只影响写盘时的尺寸。
+- `General > Window screenshot background` 提供 `Transparent`、`Shadow`、`Solid Color`、`Wallpaper` 四种 SwiftUI 绘制预览，选中项使用中性描边。
 - 快捷键录入使用 `ShortcutRecorderField` 胶囊输入框：点击进入录制态（系统焦点色高亮 + `Press Shortcut` 占位），按下含 ⌘/⌥/⌃ 的组合键即提交，右侧 ⓧ 清除快捷键（禁用该热键），`Esc` 或点击其他位置取消录制；与另一个 action 冲突时接管（对方被清除）。
 - 主要固定格式控件需要稳定宽度，避免路径、快捷键、状态文案改变时挤压布局。
-- 当前 Preference 不使用外部图片资产；About 页使用 SF Symbol 组成的轻量 app mark。
+- About 页使用随应用打包的 AppIcon。
 
 ## macOS Editor
 
-- 截图完成后的行为由 `General > After capture` 决定：可自动保存到 Save location，也可打开独立编辑窗口；保存目录、格式和 Retina downscale 作用于自动保存和编辑器 `Save`。
-- 编辑窗口保持紧凑的原生截图编辑器结构，但只作用于独立 Editor window，不影响 Preference 主窗口：window 使用 full-size content titlebar，自绘 48pt 单行顶部工具条承载品牌、工具选择、颜色、线宽、撤销/重做、图片尺寸、缩放、复制和保存；下方是棋盘格背景的可滚动图片画布。
-- 顶部工具条应保持单行密度，以 48pt content toolbar / 24pt 主要子控件作为基准，避免 full-size titlebar 和工具栏上下留白叠加成厚 chrome；调整后必须用实际窗口截图检查高度、traffic lights、品牌和工具组是否对齐。
-- Editor 左侧品牌后提供 `text.viewfinder` OCR 图标；识别当前截图底图或待确认的裁切范围，后台识别期间禁用重复点击，完成后自动复制并显示短暂状态。空结果或失败不覆盖剪切板，关闭窗口后不交付结果。
+- 独立 Editor 使用原生 NSToolbar 承载品牌、操作组、标注工具、颜色、线宽和撤销/重做。工具组两侧使用弹性间距。修改后检查实际窗口的标题栏高度、交通灯、品牌和工具组对齐。
+- 品牌后为 OCR、复制、保存三个按钮，复制使用反色圆钮。OCR 识别底图或待确认的裁切范围，后台识别期间禁用重复点击，完成后自动复制并显示短暂状态。空结果或失败不覆盖剪切板，关闭窗口后不交付结果。
 - 棋盘格只作为编辑视图背景，复制/保存时不得进入导出位图，透明截图也不能被棋盘格污染。
 - 编辑器首次打开时图片要按当前窗口自动适配；后续缩放走 `NSScrollView` magnification，保持标注坐标和导出分辨率不受视图缩放影响。滚轮缩放必须有阈值累计和小步进，避免触控板过于敏感；`Command+=` / `Command+-` 控制缩放，`Command+0` 回到适配窗口。Select 工具未命中标注时，拖动画布空白区或图片本体都应平移画布；图片小于视口时应居中显示。
-- 工具按钮使用 SF Symbol 图标和 tooltip，避免在工具栏里堆长文案；画布内只显示图片与用户编辑对象。
+- 工具按钮使用 SnapIcon 和 tooltip，避免在工具栏里堆长文案；画布内只显示图片与用户编辑对象。
 - 当前编辑器是 AppKit 自绘 canvas，支持选择/移动、带 start/control/end 三锚点的曲线箭头、文字、矩形、圆形、直线、高亮、马赛克遮挡、裁切、撤销/重做、复制和保存。
 - 矩形、圆圈、直线、箭头和文字的几何、绘制及文本输入优先复用 `Features/Annotations/`；Editor 与 quick markup 只适配自己的窗口、模型和坐标。不要把标注对象状态塞进 capture backend。快速标注文字支持 Normal/Filled，预览、输入与导出共用 Editor 的默认字号、字体、自动尺寸和圆角背景规则。
 - 快速标注和独立编辑器都支持用 Delete（⌫）或向前删除（Fn+Delete，⌦）移除当前选中的标注，可撤销、重做。编辑文字时，删除键只作用于文本内容。
 
 ## 快速截图
 
+- 主栏常规尺寸为 600 × 46 pt，窄屏按可用宽度压缩。依次为拖动柄、七个标注工具、滚动与输出操作、取消和确认复制。绘制、点击和悬停共用 `QuickMarkupBarSlot`，工具选择按类型判断。滚动中不可用的标注工具变淡，输出和取消保持可用。滚动时提示由穿透浮层绘制，避免扩大拦截鼠标的小窗口。
+- 属性栏按工具显示调色板与线宽、字号与文字样式、马赛克强度或高亮属性。色块、形状和档位的绘制与命中共用 `QuickMarkupPropertyBarLayout`。
 - 框选反馈保持即时、静默：选区不额外叠加蓝色底色，松手进入标注时不改变底图色彩；截图窗口禁用出入动画，overlay 重绘禁用图层隐式动画并即时显示。
 - 移动或缩放选区时，快速标注工具条实时跟随选区水平居中，并限制在屏幕内。优先放在选区下方，下方空间不足时放在上方，计算时包含已展开的属性条。上下都放不下两条时优先让主工具条避开选区。可单独拖动工具条，手动位置保留到选区再次变化。
 - 采集时禁用系统鼠标指针，定格底图和导出图片都不得包含指针；交互中的正常 cursor 由系统继续显示。
@@ -39,6 +44,8 @@ HeySnap 当前的界面由 `apps/macos/HeySnap/` 下的原生 macOS SwiftUI Pref
 - 圆圈八个缩放锚点全部位于椭圆轮廓，四个斜向锚点不放在外接矩形角上；绘制、hover、命中与拖动必须使用共享形状几何。快速标注已有文字单击可拖动、双击进入编辑，输入期间抓文本框边缘可移动。
 
 ## 本地验证
+
+`scripts/test-macos-quick-markup-controls.sh` 验证图标解码、窄屏布局、命中和交互，并在 `.build/macos/quick-markup-controls-checks/` 输出实际绘制的 `toolbar-light.png` 与 `toolbar-dark.png`，检查每个操作图标的前景像素。编辑器和滚动截图预览分别由 `scripts/test-macos-editor-ocr.sh`、`scripts/test-macos-scrolling-capture.sh` 生成。
 
 构建、签名并安装本地 `.app`：
 

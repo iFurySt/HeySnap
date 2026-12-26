@@ -26,7 +26,7 @@ import AppKit
             let slots = QuickMarkupBarSlot.layout(in: bar)
             let slot = slots.first { $0.kind == kind }!
             if kind == .ocr { try check(slots[slot.index + 1].kind == .editor, "OCR must be immediately left of Editor") }
-            try check(NSImage(systemSymbolName: slot.kind.symbolName!, accessibilityDescription: nil) != nil, "OCR symbol must exist")
+            try check(slot.kind.icon?.image.isValid == true, "Toolbar icon must load")
             let point = CGPoint(x: slot.rect.midX, y: slot.rect.midY)
             session.handleMouseDown(globalPoint: point)
             session.handleMouseUp(globalPoint: point)
@@ -62,8 +62,8 @@ import AppKit
         try check(board.string(forType: .string)?.contains("Hello OCR 123") == true, "OCR must recognize the frozen selection")
 
         for recognizer: @Sendable (CGImage) throws -> String in [
-            { _ in "   \n" },
-            { _ in throw failure("Injected recognition failure") }
+            { @Sendable _ in "   \n" },
+            { @Sendable _ in throw failure("Injected recognition failure") }
         ] {
             outcome = nil
             board.clearContents(); board.setString("Keep existing text", forType: .string)

@@ -199,6 +199,9 @@ struct ScrollingCaptureWorkflowTests {
             click(.scrolling)
             try check(session.showsScrollingOptions && !session.isAutomaticScrolling, "Scrolling must show one option and default to manual")
             try check(control != nil && !session.showsFrozenDesktop, "Scrolling must release the frozen desktop while retaining its bar")
+            try check(session.isSelected(.scrolling) && !session.isEnabled(.arrow) && !session.isEnabled(.scrolling),
+                      "Scrolling should mark the current mode and disable drawing tools")
+            try check(session.isEnabled(destination), "Scrolling output buttons must remain active")
             try check(session.markupPropertyBarRect(in: screen) == nil, "Scrolling button must replace the old property checkbox")
             control?.onPreview?(capture.image)
             let buttonFrame = ScrollingCaptureHUD.buttonFrame(selection: session.activeGlobalRect!)
@@ -221,7 +224,8 @@ struct ScrollingCaptureWorkflowTests {
                 for window in panels {
                     guard let view = window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
                     view.cacheDisplay(in: view.bounds, to: rep)
-                    rep.draw(in: window.frame.offsetBy(dx: -union.minX, dy: -union.minY))
+                    rep.draw(in: window.frame.offsetBy(dx: -union.minX, dy: -union.minY), from: .zero,
+                             operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
                 }
                 image.unlockFocus()
                 let rep = NSBitmapImageRep(data: image.tiffRepresentation!)!

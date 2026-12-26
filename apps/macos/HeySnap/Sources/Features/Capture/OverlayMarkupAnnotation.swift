@@ -10,19 +10,6 @@ enum OverlayMarkupTool {
     case text
     case blur
 
-    var barIndex: Int {
-        switch self {
-        case .rectangle: return 1
-        case .oval: return 2
-        case .line: return 3
-        case .arrow: return 4
-        case .text: return 5
-        case .blur: return 7
-        case .highlighter: return 8
-        case .select: return -1
-        }
-    }
-
     var usesStrokeWidthDots: Bool {
         switch self {
         case .rectangle, .oval, .line, .arrow:

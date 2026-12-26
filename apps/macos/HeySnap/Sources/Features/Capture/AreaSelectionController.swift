@@ -234,8 +234,14 @@ final class AreaSelectionSession {
         markupRect != nil
     }
 
-    var markupToolIndex: Int {
-        scrollingModeEnabled ? QuickMarkupBarSlot.kinds.firstIndex(of: .scrolling) ?? markupTool.barIndex : markupTool.barIndex
+    func isSelected(_ kind: QuickMarkupBarSlot.Kind) -> Bool {
+        scrollingModeEnabled ? kind == .scrolling : kind.tool == markupTool
+    }
+
+    func isEnabled(_ kind: QuickMarkupBarSlot.Kind) -> Bool {
+        if kind == .cancel { return true }
+        guard kind.isClickable, ocrTask == nil else { return false }
+        return !scrollingModeEnabled || (kind.tool == nil && kind != .scrolling && scrollingDestination == nil)
     }
 
     var activePropertyTool: OverlayMarkupTool? {
@@ -699,7 +705,7 @@ final class AreaSelectionSession {
             refreshOverlays()
             return
         }
-        guard ocrTask == nil || slot.kind == .cancel else { return }
+        guard isEnabled(slot.kind) else { return }
         if scrollingModeEnabled {
             switch slot.kind {
             case .done: completeScrolling(.copy)
@@ -715,33 +721,10 @@ final class AreaSelectionSession {
         switch slot.kind {
         case .dragHandle, .separator:
             refreshOverlays()
-        case .rectangle:
-            markupTool = .rectangle
-            setPropertyTool(.rectangle)
-            refreshOverlays()
-        case .oval:
-            markupTool = .oval
-            setPropertyTool(.oval)
-            refreshOverlays()
-        case .line:
-            markupTool = .line
-            setPropertyTool(.line)
-            refreshOverlays()
-        case .arrow:
-            markupTool = .arrow
-            setPropertyTool(.arrow)
-            refreshOverlays()
-        case .text:
-            markupTool = .text
-            setPropertyTool(.text)
-            refreshOverlays()
-        case .mosaic:
-            markupTool = .blur
-            setPropertyTool(.blur)
-            refreshOverlays()
-        case .highlight:
-            markupTool = .highlighter
-            setPropertyTool(.highlighter)
+        case .rectangle, .oval, .line, .arrow, .text, .mosaic, .highlight:
+            guard let tool = slot.kind.tool else { return }
+            markupTool = tool
+            setPropertyTool(tool)
             refreshOverlays()
         case .scrolling:
             guard !isScrollingCaptureInProgress else {
@@ -851,7 +834,7 @@ final class AreaSelectionSession {
         if propertyTool == .highlighter {
             if relativeX < 120 {
                 let shapes: [OverlayHighlightShape] = [.rectangle, .oval, .roundedRectangle]
-                let index = min(max(Int(relativeX / 36), 0), shapes.count - 1)
+                guard let index = shapes.indices.first(where: { QuickMarkupPropertyBarLayout.shapeRect(at: $0, in: rect).contains(globalPoint) }) else { return }
                 currentHighlightShape = shapes[index]
             } else {
                 currentHighlightOpacity = min(max((relativeX - 218) / 74, 0.2), 0.85)
@@ -860,22 +843,15 @@ final class AreaSelectionSession {
             refreshOverlays()
             return
         }
-        let swatches: [NSColor] = [AnnotationDefaults.color, .systemYellow, .systemGreen, .systemBlue, .black, .systemGray, .white]
+        let swatches = QuickMarkupPropertyBarLayout.swatches
         if relativeX < 190 {
-            let index = min(max(Int(relativeX / 26), 0), swatches.count - 1)
+            guard let index = QuickMarkupPropertyBarLayout.swatchIndex(at: globalPoint, in: rect) else { return }
             currentMarkupColor = swatches[index]
             if propertyTool == .text { currentMarkupTextColor = currentMarkupColor }
             else { currentMarkupAnnotationColor = currentMarkupColor }
             updateSelectedAnnotationStyle()
         } else {
-            let values: [CGFloat]
-            if propertyTool == .text {
-                values = [12, 16, 20, 28]
-            } else if propertyTool?.usesStrokeWidthDots == true {
-                values = AnnotationDefaults.quickMarkupLineWidths
-            } else {
-                values = AnnotationDefaults.quickMarkupLineWidths
-            }
+            let values = propertyTool == .text ? QuickMarkupPropertyBarLayout.fontSizes : AnnotationDefaults.quickMarkupLineWidths
             guard let index = QuickMarkupPropertyBarLayout(sizeCount: values.count).sizeIndex(at: globalPoint, in: rect) else { return }
             if propertyTool == .text {
                 currentMarkupFontSize = values[index]
@@ -922,15 +898,24 @@ final class AreaSelectionSession {
             }
         }
 
-        guard propertyTool?.usesStrokeWidthDots == true,
+        guard propertyTool?.usesStrokeWidthDots == true || propertyTool == .text,
               let rect = propertyBarRectGlobal(),
               rect.contains(point) else {
             hoveredPropertyIndex = nil
             return
         }
 
-        hoveredPropertyIndex = QuickMarkupPropertyBarLayout(sizeCount: AnnotationDefaults.quickMarkupLineWidths.count)
-            .sizeIndex(at: point, in: rect)
+        let text = propertyTool == .text
+        let values = text ? QuickMarkupPropertyBarLayout.fontSizes : AnnotationDefaults.quickMarkupLineWidths
+        hoveredPropertyIndex = QuickMarkupPropertyBarLayout(sizeCount: values.count)
+            .sizeIndex(at: point, in: text ? QuickMarkupPropertyBarLayout.textControls(in: rect) : rect)
+    }
+
+    func clearBarHover() {
+        hoveredBarIndex = nil
+        hoveredBarTooltipCandidateIndex = nil
+        scheduleBarTooltip(for: nil)
+        refreshOverlays()
     }
 
     private func updateBarHover(at point: CGPoint) {
@@ -1038,6 +1023,7 @@ final class AreaSelectionSession {
             guard scrollingDestination == nil else { return }
             scrollingDestination = destination
             scrollingCancellation?.finish()
+            refreshOverlays()
             return
         }
         switch destination {
@@ -1059,7 +1045,6 @@ final class AreaSelectionSession {
             return
         }
         showNotice("正在识别文字…")
-        refreshOverlays()
         let recognize = textRecognizer
         ocrTask = Task { [weak self] in
             let result = await Task.detached(priority: .userInitiated) {
@@ -1082,6 +1067,7 @@ final class AreaSelectionSession {
             }
             self.refreshOverlays()
         }
+        refreshOverlays()
     }
 
     private func updateScrollingToolbarWindow() {
@@ -1401,7 +1387,7 @@ final class AreaSelectionSession {
             if slot.kind == .dragHandle {
                 return .editorMove
             }
-            return slot.kind.isClickable ? .pointingHand : .crosshair
+            return isEnabled(slot.kind) ? .pointingHand : .arrow
         }
 
         if let propertyBarRect = propertyBarRectGlobal(), propertyBarRect.contains(point) {
@@ -1444,11 +1430,11 @@ final class AreaSelectionSession {
     }
 
     private func defaultBarRect(near rect: CGRect) -> CGRect {
-        let size = CGSize(width: 734, height: 48)
         let margin: CGFloat = 12
         let screenFrame = NSScreen.screens.first(where: { $0.frame.intersects(rect) })?.frame
             ?? NSScreen.main?.frame
             ?? CGRect(x: 0, y: 0, width: 1200, height: 800)
+        let size = QuickMarkupBarSlot.size(availableWidth: screenFrame.width - 2 * margin)
         let x = min(max(rect.midX - size.width / 2, screenFrame.minX + margin), screenFrame.maxX - size.width - margin)
         let belowY = rect.minY - size.height - margin
         let aboveY = rect.maxY + margin
@@ -1647,7 +1633,8 @@ private final class AreaSelectionView: NSView, NSTextViewDelegate {
         window?.makeFirstResponder(self)
         addTrackingArea(NSTrackingArea(
             rect: bounds,
-            options: [.activeAlways, .mouseMoved, .inVisibleRect],
+            options: toolbarOnly ? [.activeAlways, .mouseMoved, .inVisibleRect, .mouseEnteredAndExited]
+                                 : [.activeAlways, .mouseMoved, .inVisibleRect],
             owner: self,
             userInfo: nil
         ))
@@ -1779,6 +1766,10 @@ private final class AreaSelectionView: NSView, NSTextViewDelegate {
         session?.handleMouseMoved(globalPoint: globalPoint(from: event))
     }
 
+    override func mouseExited(with event: NSEvent) {
+        if toolbarOnly { session?.clearBarHover() }
+    }
+
     override func flagsChanged(with event: NSEvent) {
         session?.handleModifiersChanged(event.modifierFlags)
         super.flagsChanged(with: event)
@@ -1825,12 +1816,17 @@ private final class AreaSelectionView: NSView, NSTextViewDelegate {
         CaptureSnapshotGeometry.drawBackdrop(session?.showsFrozenDesktop == true ? screenSnapshot : nil, in: bounds, selection: activeRect)
         guard let activeRect else { return }
 
-        let border = NSBezierPath(rect: activeRect)
-        border.lineWidth = 2
-        NSColor.systemBlue.setStroke()
-        border.stroke()
+        SnapUI.drawSelection(activeRect)
 
-        if session?.showsScrollingOptions == true { return }
+        if session?.showsScrollingOptions == true {
+            // Draw outside the small interactive panel without expanding its mouse hit area.
+            if let bar = session?.markupBarRect(in: screenFrame), let index = session?.currentBarTooltipIndex,
+               let slot = QuickMarkupBarSlot.layout(in: bar).first(where: { $0.index == index }),
+               let title = slot.kind.title {
+                drawToolbarTooltip(title, anchoredTo: slot.rect, in: bar)
+            }
+            return
+        }
         if session?.isInMarkupMode == true {
             drawMarkupAnnotations()
             drawMarkupHandles(in: activeRect)
@@ -1986,70 +1982,60 @@ private final class AreaSelectionView: NSView, NSTextViewDelegate {
             let path = NSBezierPath(ovalIn: handleRect)
             NSColor.white.setFill()
             path.fill()
-            NSColor.systemBlue.setStroke()
+            NSColor.black.withAlphaComponent(0.72).setStroke()
             path.lineWidth = 1.5
             path.stroke()
         }
     }
 
     private func drawMarkupBar(in rect: CGRect) {
-        let background = NSBezierPath(roundedRect: rect, xRadius: 10, yRadius: 10)
-        NSColor.windowBackgroundColor.withAlphaComponent(0.96).setFill()
-        background.fill()
-        NSColor.separatorColor.withAlphaComponent(0.45).setStroke()
-        background.lineWidth = 0.8
-        background.stroke()
-
+        guard let session else { return }
+        SnapUI.drawSurface(rect, radius: rect.height / 2, shadow: !toolbarOnly)
         let slots = QuickMarkupBarSlot.layout(in: rect)
         for slot in slots {
             if slot.kind == .separator {
                 drawToolbarSeparator(in: slot.rect)
                 continue
             }
-            if session?.currentBarHoverIndex == slot.index {
-                let hover = slot.rect.insetBy(dx: 5, dy: 7)
-                NSColor.labelColor.withAlphaComponent(0.07).setFill()
-                NSBezierPath(roundedRect: hover, xRadius: 6, yRadius: 6).fill()
-            }
-            if session?.markupToolIndex == slot.index {
-                let selected = slot.rect.insetBy(dx: 5, dy: 7)
-                NSColor.labelColor.withAlphaComponent(0.12).setFill()
-                NSBezierPath(roundedRect: selected, xRadius: 6, yRadius: 6).fill()
-            }
             if slot.kind == .dragHandle {
                 drawDragHandle(in: slot.rect)
-            } else if slot.kind == .cancel {
-                drawCancelIcon(in: slot.rect)
-            } else if slot.kind == .done {
-                drawDoneIcon(in: slot.rect)
-            } else if let symbol = slot.kind.symbolName {
-                drawSymbol(
-                    symbol,
-                    centeredIn: slot.rect,
-                    weight: .regular,
-                    color: slot.kind.symbolColor
-                )
+                continue
             }
+            let enabled = session.isEnabled(slot.kind)
+            let hovering = enabled && session.currentBarHoverIndex == slot.index
+            let selected = session.isSelected(slot.kind)
+            let primary = slot.kind == .done
+            let diameter = min(32, slot.rect.width - 2)
+            let circle = CGRect(x: slot.rect.midX - diameter / 2, y: slot.rect.midY - diameter / 2,
+                                width: diameter, height: diameter)
+            var color = SnapUI.ink
+            if primary {
+                SnapUI.action.withAlphaComponent(enabled ? (hovering ? 0.8 : 1) : 0.3).setFill()
+                NSBezierPath(ovalIn: circle).fill()
+                color = SnapUI.onAction
+            } else if selected || hovering {
+                (selected ? SnapUI.selected : SnapUI.hover).setFill()
+                NSBezierPath(ovalIn: circle).fill()
+            } else if !enabled {
+                color = SnapUI.ink.withAlphaComponent(0.27)
+            }
+            slot.kind.icon?.draw(in: slot.rect, size: min(20, diameter - 4), color: color)
         }
 
-        if let tooltipIndex = session?.currentBarTooltipIndex,
+        if !toolbarOnly, session.currentNoticeMessage == nil,
+           let tooltipIndex = session.currentBarTooltipIndex,
            let slot = slots.first(where: { $0.index == tooltipIndex }),
            let title = slot.kind.title {
             drawToolbarTooltip(title, anchoredTo: slot.rect, in: rect)
         }
 
-        if !toolbarOnly, let message = session?.currentNoticeMessage {
+        if !toolbarOnly, let message = session.currentNoticeMessage {
             drawOverlayNotice(message, anchoredTo: rect)
         }
     }
 
     private func drawPropertyBar(in rect: CGRect) {
-        let background = NSBezierPath(roundedRect: rect, xRadius: 10, yRadius: 10)
-        NSColor.windowBackgroundColor.withAlphaComponent(0.96).setFill()
-        background.fill()
-        NSColor.separatorColor.withAlphaComponent(0.45).setStroke()
-        background.lineWidth = 0.8
-        background.stroke()
+        SnapUI.drawSurface(rect, radius: 16)
 
         if session?.activePropertyTool == .blur {
             drawMosaicPropertyBar(in: rect)
@@ -2065,9 +2051,9 @@ private final class AreaSelectionView: NSView, NSTextViewDelegate {
             drawTextStyleButtons(in: rect)
         }
         let rect = session?.activePropertyTool == .text ? QuickMarkupPropertyBarLayout.textControls(in: rect) : rect
-        let swatches: [NSColor] = [AnnotationDefaults.color, .systemYellow, .systemGreen, .systemBlue, .black, .systemGray, .white]
+        let swatches = QuickMarkupPropertyBarLayout.swatches
         for (index, color) in swatches.enumerated() {
-            let center = CGPoint(x: rect.minX + 14 + CGFloat(index) * 26, y: rect.midY)
+            let center = QuickMarkupPropertyBarLayout.swatchCenter(at: index, in: rect)
             let swatchRect = CGRect(x: center.x - 8, y: center.y - 8, width: 16, height: 16)
             let isSelected = color.isVisuallyEqual(to: session?.currentPropertyColor ?? .clear)
             let path = NSBezierPath(ovalIn: swatchRect)
@@ -2103,7 +2089,9 @@ private final class AreaSelectionView: NSView, NSTextViewDelegate {
                     height: displaySize
                 )
                 if isSelected {
-                    NSColor.controlAccentColor.setFill()
+                    SnapUI.selected.setFill()
+                    NSBezierPath(ovalIn: itemRect.insetBy(dx: 0, dy: 1)).fill()
+                    SnapUI.ink.setFill()
                 } else if isHovering {
                     NSColor.labelColor.withAlphaComponent(0.72).setFill()
                 } else {
@@ -2112,16 +2100,23 @@ private final class AreaSelectionView: NSView, NSTextViewDelegate {
                 NSBezierPath(ovalIn: dotRect).fill()
             }
         } else {
-            let labels = session?.activePropertyTool == .text ? ["12", "16", "20", "28"] : ["2", "3", "5", "8"]
-            for (index, label) in labels.enumerated() {
-                let itemRect = QuickMarkupPropertyBarLayout(sizeCount: labels.count).itemRect(at: index, in: rect)
-                NSColor.labelColor.withAlphaComponent(0.08).setFill()
-                NSBezierPath(roundedRect: itemRect, xRadius: 6, yRadius: 6).fill()
-                NSString(string: label).draw(in: itemRect.insetBy(dx: 0, dy: 6), withAttributes: [
-                    .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
-                    .foregroundColor: NSColor.labelColor,
-                    .paragraphStyle: centeredParagraphStyle()
-                ])
+            let sizes = QuickMarkupPropertyBarLayout.fontSizes
+            let layout = QuickMarkupPropertyBarLayout(sizeCount: sizes.count)
+            for (index, size) in sizes.enumerated() {
+                let itemRect = layout.itemRect(at: index, in: rect)
+                let selected = session?.currentPropertyFontSize == size
+                if selected || session?.currentPropertyHoverIndex == index {
+                    (selected ? SnapUI.selected : SnapUI.hover).setFill()
+                    NSBezierPath(ovalIn: itemRect.insetBy(dx: 0, dy: 1)).fill()
+                }
+                let label = String(Int(size)) as NSString
+                let attributes: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: selected ? .semibold : .medium),
+                    .foregroundColor: SnapUI.ink
+                ]
+                let text = label.size(withAttributes: attributes)
+                label.draw(at: CGPoint(x: itemRect.midX - text.width / 2, y: itemRect.midY - text.height / 2),
+                           withAttributes: attributes)
             }
         }
     }
@@ -2131,14 +2126,8 @@ private final class AreaSelectionView: NSView, NSTextViewDelegate {
                                          hovering: session?.currentTextStyleHover)
     }
 
-    private func centeredParagraphStyle() -> NSParagraphStyle {
-        let style = NSMutableParagraphStyle()
-        style.alignment = .center
-        return style
-    }
-
     private func drawMosaicPropertyBar(in rect: CGRect) {
-        drawSymbol("checkerboard.rectangle", centeredIn: CGRect(x: rect.minX + 8, y: rect.minY, width: 42, height: rect.height))
+        SnapIcon.mosaic.draw(in: CGRect(x: rect.minX + 8, y: rect.minY, width: 42, height: rect.height))
         NSString(string: "模糊强度").draw(in: CGRect(x: rect.minX + 58, y: rect.minY + 12, width: 72, height: 18), withAttributes: [
             .font: NSFont.systemFont(ofSize: 13, weight: .medium),
             .foregroundColor: NSColor.labelColor
@@ -2154,10 +2143,10 @@ private final class AreaSelectionView: NSView, NSTextViewDelegate {
     private func drawHighlightPropertyBar(in rect: CGRect) {
         let shapes: [OverlayHighlightShape] = [.rectangle, .oval, .roundedRectangle]
         for (index, shape) in shapes.enumerated() {
-            let itemRect = CGRect(x: rect.minX + 10 + CGFloat(index) * 36, y: rect.minY + 6, width: 30, height: rect.height - 12)
+            let itemRect = QuickMarkupPropertyBarLayout.shapeRect(at: index, in: rect)
             if session?.currentPropertyHighlightShape == shape {
-                NSColor.controlAccentColor.withAlphaComponent(0.18).setFill()
-                NSBezierPath(roundedRect: itemRect, xRadius: 7, yRadius: 7).fill()
+                SnapUI.selected.setFill()
+                NSBezierPath(ovalIn: itemRect).fill()
             }
             NSColor.labelColor.set()
             drawHighlightShapeIcon(shape, in: itemRect)
@@ -2181,13 +2170,13 @@ private final class AreaSelectionView: NSView, NSTextViewDelegate {
         NSColor.separatorColor.withAlphaComponent(0.6).setFill()
         NSBezierPath(roundedRect: track, xRadius: 1.5, yRadius: 1.5).fill()
         let active = CGRect(x: track.minX, y: track.minY, width: track.width * clamped, height: track.height)
-        NSColor.controlAccentColor.setFill()
+        SnapUI.ink.setFill()
         NSBezierPath(roundedRect: active, xRadius: 1.5, yRadius: 1.5).fill()
         let knobCenter = CGPoint(x: track.minX + track.width * clamped, y: track.midY)
         let knob = CGRect(x: knobCenter.x - 5, y: knobCenter.y - 5, width: 10, height: 10)
         NSColor.white.setFill()
         NSBezierPath(ovalIn: knob).fill()
-        NSColor.controlAccentColor.setStroke()
+        SnapUI.ink.setStroke()
         let outline = NSBezierPath(ovalIn: knob)
         outline.lineWidth = 1.5
         outline.stroke()
@@ -2196,9 +2185,9 @@ private final class AreaSelectionView: NSView, NSTextViewDelegate {
     private func drawHighlightShapeIcon(_ shape: OverlayHighlightShape, in rect: CGRect) {
         switch shape {
         case .rectangle:
-            drawSymbol("rectangle", centeredIn: rect)
+            SnapIcon.rectangle.draw(in: rect)
         case .oval:
-            drawSymbol("circle", centeredIn: rect)
+            SnapIcon.oval.draw(in: rect)
         case .roundedRectangle:
             let iconRect = CGRect(x: rect.midX - 9, y: rect.midY - 7, width: 18, height: 14)
             let path = NSBezierPath(roundedRect: iconRect, xRadius: 4, yRadius: 4)
@@ -2208,64 +2197,13 @@ private final class AreaSelectionView: NSView, NSTextViewDelegate {
         }
     }
 
-    private func drawSymbol(_ symbolName: String, centeredIn rect: CGRect, weight: NSFont.Weight = .regular, color: NSColor = .labelColor) {
-        let configuration = NSImage.SymbolConfiguration(pointSize: 18, weight: weight)
-        guard let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
-            .withSymbolConfiguration(configuration) else {
-            return
-        }
-        let maxSize: CGFloat = 20
-        let imageSize = image.size
-        let scale = min(maxSize / max(imageSize.width, 1), maxSize / max(imageSize.height, 1))
-        let size = CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
-        let target = CGRect(
-            x: rect.midX - size.width / 2,
-            y: rect.midY - size.height / 2,
-            width: size.width,
-            height: size.height
-        )
-        NSGraphicsContext.saveGraphicsState()
-        color.set()
-        image.isTemplate = true
-        image.draw(in: target)
-        NSGraphicsContext.restoreGraphicsState()
-    }
-
-    private func drawCancelIcon(in rect: CGRect) {
-        let size: CGFloat = 16
-        let iconRect = CGRect(x: rect.midX - size / 2, y: rect.midY - size / 2, width: size, height: size)
-        let path = NSBezierPath()
-        path.move(to: CGPoint(x: iconRect.minX + 2, y: iconRect.minY + 2))
-        path.line(to: CGPoint(x: iconRect.maxX - 2, y: iconRect.maxY - 2))
-        path.move(to: CGPoint(x: iconRect.maxX - 2, y: iconRect.minY + 2))
-        path.line(to: CGPoint(x: iconRect.minX + 2, y: iconRect.maxY - 2))
-        path.lineWidth = 2.4
-        path.lineCapStyle = .round
-        NSColor.systemRed.setStroke()
-        path.stroke()
-    }
-
-    private func drawDoneIcon(in rect: CGRect) {
-        let size: CGFloat = 18
-        let iconRect = CGRect(x: rect.midX - size / 2, y: rect.midY - size / 2, width: size, height: size)
-        let path = NSBezierPath()
-        path.move(to: CGPoint(x: iconRect.minX + 2, y: iconRect.midY - 1))
-        path.line(to: CGPoint(x: iconRect.midX - 2, y: iconRect.minY + 3))
-        path.line(to: CGPoint(x: iconRect.maxX - 2, y: iconRect.maxY - 3))
-        path.lineWidth = 2.4
-        path.lineCapStyle = .round
-        path.lineJoinStyle = .round
-        NSColor.systemGreen.setStroke()
-        path.stroke()
-    }
-
     private func drawDragHandle(in rect: CGRect) {
         let dotSize: CGFloat = 2.3
-        let gapX: CGFloat = 7
-        let gapY: CGFloat = 6
+        let gapX: CGFloat = 5
+        let gapY: CGFloat = 5
         let startX = rect.midX - gapX / 2
         let startY = rect.midY - gapY
-        NSColor.secondaryLabelColor.setFill()
+        SnapUI.ink.withAlphaComponent(0.44).setFill()
         for column in 0..<2 {
             for row in 0..<3 {
                 let center = CGPoint(x: startX + CGFloat(column) * gapX, y: startY + CGFloat(row) * gapY)
@@ -2275,12 +2213,8 @@ private final class AreaSelectionView: NSView, NSTextViewDelegate {
     }
 
     private func drawToolbarSeparator(in rect: CGRect) {
-        NSColor.separatorColor.withAlphaComponent(0.65).setStroke()
-        let path = NSBezierPath()
-        path.move(to: CGPoint(x: rect.midX, y: rect.minY + 10))
-        path.line(to: CGPoint(x: rect.midX, y: rect.maxY - 10))
-        path.lineWidth = 1
-        path.stroke()
+        SnapUI.hairline.setFill()
+        CGRect(x: rect.midX - 0.5, y: rect.midY - 9, width: 1, height: 18).fill()
     }
 
     private func drawToolbarTooltip(_ title: String, anchoredTo itemRect: CGRect, in barRect: CGRect) {
@@ -2298,13 +2232,13 @@ private final class AreaSelectionView: NSView, NSTextViewDelegate {
             height: tooltipSize.height
         )
 
-        if tooltipRect.maxY > bounds.maxY - 8 {
+        if tooltipRect.maxY > bounds.maxY - 8 || session?.markupPropertyBarRect(in: screenFrame)?.intersects(tooltipRect) == true {
             tooltipRect.origin.y = barRect.minY - tooltipSize.height - 8
         }
         tooltipRect.origin.x = min(max(tooltipRect.minX, bounds.minX + 8), bounds.maxX - tooltipSize.width - 8)
 
         let path = NSBezierPath(roundedRect: tooltipRect, xRadius: 7, yRadius: 7)
-        NSColor.black.withAlphaComponent(0.82).setFill()
+        NSColor(white: 0.1, alpha: 0.97).setFill()
         path.fill()
 
         let textRect = CGRect(
@@ -2413,58 +2347,44 @@ struct QuickMarkupBarSlot {
         case cancel
         case done
 
-        var widthWeight: CGFloat {
+        var width: CGFloat {
             switch self {
-            case .separator:
-                return 0.45
-            default:
-                return 1
+            case .separator: return 16
+            case .dragHandle: return 28
+            default: return 38
             }
         }
 
-        var symbolName: String? {
+        var tool: OverlayMarkupTool? {
             switch self {
-            case .dragHandle, .separator:
-                return nil
-            case .rectangle:
-                return "rectangle"
-            case .oval:
-                return "circle"
-            case .line:
-                return "line.diagonal"
-            case .arrow:
-                return "arrow.up.right"
-            case .text:
-                return "t.square"
-            case .mosaic:
-                return "checkerboard.rectangle"
-            case .highlight:
-                return "inset.filled.rectangle.and.pointer.arrow"
-            case .scrolling:
-                return "arrow.up.and.down"
-            case .pin:
-                return "pin"
-            case .ocr:
-                return "text.viewfinder"
-            case .editor:
-                return "pencil.and.outline"
-            case .save:
-                return "laptopcomputer.and.arrow.down"
-            case .cancel:
-                return "xmark"
-            case .done:
-                return "checkmark"
+            case .rectangle: return .rectangle
+            case .oval: return .oval
+            case .line: return .line
+            case .arrow: return .arrow
+            case .text: return .text
+            case .mosaic: return .blur
+            case .highlight: return .highlighter
+            default: return nil
             }
         }
 
-        var symbolColor: NSColor {
+        var icon: SnapIcon? {
             switch self {
-            case .cancel:
-                return .systemRed
-            case .done:
-                return .systemGreen
-            default:
-                return .labelColor
+            case .dragHandle, .separator: return nil
+            case .rectangle: return .rectangle
+            case .oval: return .oval
+            case .line: return .line
+            case .arrow: return .arrow
+            case .text: return .text
+            case .mosaic: return .mosaic
+            case .highlight: return .highlight
+            case .scrolling: return .scrolling
+            case .pin: return .pin
+            case .ocr: return .ocr
+            case .editor: return .editor
+            case .save: return .save
+            case .cancel: return .cancel
+            case .done: return .done
             }
         }
 
@@ -2524,31 +2444,22 @@ struct QuickMarkupBarSlot {
     }
 
     static let kinds: [Kind] = [
-        .dragHandle,
-        .rectangle,
-        .oval,
-        .line,
-        .arrow,
-        .text,
-        .separator,
-        .mosaic,
-        .highlight,
-        .scrolling,
-        .pin,
-        .separator,
-        .ocr,
-        .editor,
-        .save,
-        .cancel,
-        .done
+        .dragHandle, .rectangle, .oval, .line, .arrow, .text, .mosaic, .highlight,
+        .separator, .scrolling, .pin, .ocr, .editor, .save, .separator, .cancel, .done
     ]
 
+    private static let padding: CGFloat = 4
+    private static let contentWidth = kinds.reduce(CGFloat.zero) { $0 + $1.width }
+
+    static func size(availableWidth: CGFloat) -> CGSize {
+        CGSize(width: min(contentWidth + 2 * padding, availableWidth), height: 46)
+    }
+
     static func layout(in rect: CGRect) -> [QuickMarkupBarSlot] {
-        let totalWeight = kinds.reduce(CGFloat.zero) { $0 + $1.widthWeight }
-        let unit = rect.width / max(totalWeight, 1)
-        var x = rect.minX
+        let scale = (rect.width - 2 * padding) / contentWidth
+        var x = rect.minX + padding
         return kinds.enumerated().map { index, kind in
-            let width = unit * kind.widthWeight
+            let width = kind.width * scale
             defer { x += width }
             return QuickMarkupBarSlot(index: index, kind: kind, rect: CGRect(x: x, y: rect.minY, width: width, height: rect.height))
         }

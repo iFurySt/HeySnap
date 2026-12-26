@@ -29,8 +29,7 @@ struct ShortcutRecorderField: View {
                 Button {
                     clearShortcut()
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 13))
+                    SnapIcon.clear.view(size: 16)
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
@@ -39,11 +38,11 @@ struct ShortcutRecorderField: View {
             }
         }
         .frame(width: FieldMetrics.width, height: FieldMetrics.height)
-        .background(FieldPalette.background, in: Capsule())
+        .background(Color(nsColor: SnapUI.hover), in: Capsule())
         .overlay {
             Capsule()
                 .stroke(
-                    isRecording ? Color(nsColor: .keyboardFocusIndicatorColor) : FieldPalette.border,
+                    isRecording ? Color(nsColor: .keyboardFocusIndicatorColor) : Color(nsColor: SnapUI.hairline),
                     lineWidth: isRecording ? 2.5 : FieldMetrics.hairline
                 )
         }
@@ -107,29 +106,6 @@ struct ShortcutRecorderField: View {
 
 private enum FieldMetrics {
     static let width: CGFloat = 150
-    static let height: CGFloat = 26
+    static let height: CGFloat = 30
     static let hairline: CGFloat = 0.5
-}
-
-private enum FieldPalette {
-    static let background = Color(nsColor: dynamic(light: 0xFFFFFF, dark: 0x24262A, lightAlpha: 0.86, darkAlpha: 0.94))
-    static let border = Color(nsColor: dynamic(light: 0xD7D9DD, dark: 0x3B3E44))
-
-    private static func dynamic(
-        light: Int,
-        dark: Int,
-        lightAlpha: CGFloat = 1,
-        darkAlpha: CGFloat = 1
-    ) -> NSColor {
-        NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let hex = isDark ? dark : light
-            return NSColor(
-                red: CGFloat((hex >> 16) & 0xFF) / 255,
-                green: CGFloat((hex >> 8) & 0xFF) / 255,
-                blue: CGFloat(hex & 0xFF) / 255,
-                alpha: isDark ? darkAlpha : lightAlpha
-            )
-        }
-    }
 }

@@ -1,7 +1,24 @@
 import AppKit
 
 struct QuickMarkupPropertyBarLayout {
+    static let fontSizes: [CGFloat] = [12, 16, 20, 28]
+    static let swatches: [NSColor] = [AnnotationDefaults.color, .systemYellow, .systemGreen, .systemBlue, .black, .systemGray, .white]
     let sizeCount: Int
+
+    static func swatchCenter(at index: Int, in bar: CGRect) -> CGPoint {
+        CGPoint(x: bar.minX + 18 + CGFloat(index) * 26, y: bar.midY)
+    }
+
+    static func swatchIndex(at point: CGPoint, in bar: CGRect) -> Int? {
+        swatches.indices.first { index in
+            let center = swatchCenter(at: index, in: bar)
+            return abs(point.x - center.x) < 13 && abs(point.y - center.y) < 14
+        }
+    }
+
+    static func shapeRect(at index: Int, in bar: CGRect) -> CGRect {
+        CGRect(x: bar.minX + 10 + CGFloat(index) * 36, y: bar.minY + 6, width: 30, height: bar.height - 12)
+    }
 
     var size: CGSize {
         CGSize(width: 198 + CGFloat(sizeCount) * 32 - 4 + 8, height: 42)

@@ -10,7 +10,14 @@ HeySnap 当前有 GitHub Actions release workflow，会按 `v*` tag 构建 macOS
 
 当前 macOS app 还会通过 `scripts/prepare-sparkle.sh` 下载 Sparkle 2.9.4 官方二进制 release tarball，并用 SHA-256 `ce89daf967db1e1893ed3ebd67575ed82d3902563e3191ca92aaec9164fbdef9` 校验后嵌入 `Sparkle.framework`。Sparkle 用于 app/distribution 层的自动更新，不进入 `packages/HeySnapCore`。发布 appcast 使用 EdDSA 签名：public key 写入 `Info.plist` 的 `SUPublicEDKey`，private key 只能放在 ignored `.apple/sparkle_ed_private_key` 或 CI secret `HEYSNAP_SPARKLE_ED_PRIVATE_KEY`。
 
-保留的默认约束是：
+### 原生 UI 图标
+
+- `apps/macos/HeySnap/Resources/Icons/` 包含 24 个来自 [OpenAI Apps SDK UI 0.2.2](https://github.com/openai/apps-sdk-ui/tree/0f00143c7a639906f1621fe58e1b6be7b5bea46d/src/components/Icon/svg) 的图标，固定提交 `0f00143c7a639906f1621fe58e1b6be7b5bea46d`。MIT 许可及版权声明保存在同目录的 `Apps-SDK-UI-LICENSE.txt`，构建时连同图标一起复制进 app。
+- 本地绘制的 8 个文件为 `Arrow`、`Crop`、`Highlight`、`Line`、`Mosaic`、`Rectangle`、`Scroll`、`Type`。其余文件和上游同名 TSX 对应，保留 SVG 路径，移除 React 包装和 props，指定 SVG 命名空间和 24 点尺寸，将 currentColor 转成黑色模板，由原生界面着色。升级时复核来源、许可及路径差异，并运行工具条回归脚本。
+- 图标是仓库内的静态资源，构建和运行均不下载图标，无需 Node、React 或 WebView。
+
+### 维护约束
+
 
 - 不提交密钥、令牌或本地私有配置。
 - `.apple/` 是本地 Apple 证书、私钥、notary API key 和 profile/export 材料目录，必须保持 ignored；提交前应确认没有把其中内容复制到可追踪文件。

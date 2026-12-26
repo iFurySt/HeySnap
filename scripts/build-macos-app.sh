@@ -144,6 +144,7 @@ if [[ -n "${bundle_version}" ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${bundle_version}" "${contents_dir}/Info.plist"
 fi
 
+ditto "${resource_dir}/Icons" "${resources_dir}/Icons"
 if [[ -f "${resource_dir}/AppIcon.icns" ]]; then
   cp "${resource_dir}/AppIcon.icns" "${resources_dir}/AppIcon.icns"
 else

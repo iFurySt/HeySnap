@@ -24,6 +24,7 @@ final class ScreenshotEditorWindowController: NSWindowController, NSWindowDelega
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
+        window.backgroundColor = SnapUI.canvas
         window.titlebarSeparatorStyle = .none
         window.toolbarStyle = .unified
         window.minSize = NSSize(width: 900, height: 560)
@@ -310,10 +311,9 @@ private enum EditorPreferencesStore {
 }
 
 private enum EditorToolbarMetrics {
-    static let brandWidth: CGFloat = 108
-    static let brandFontSize: CGFloat = 20
+    static let brandWidth: CGFloat = 86
+    static let brandFontSize: CGFloat = 18
     static let controlHeight: CGFloat = 26
-    static let iconButtonSize: CGFloat = 28
     static let itemSpacing: CGFloat = 8
 }
 
@@ -361,6 +361,16 @@ private final class ToolbarColorWell: NSControl {
     }
 }
 
+private extension View {
+    func editorToolbarGroup() -> some View {
+        self
+            .padding(4)
+            .background(Color(nsColor: SnapUI.surface), in: Capsule())
+            .overlay { Capsule().strokeBorder(Color(nsColor: SnapUI.hairline), lineWidth: 0.75) }
+            .padding(.horizontal, 2)
+    }
+}
+
 private struct EditorToolSwitcher: View {
     let selectedTool: EditorTool
     let selectTool: (EditorTool) -> Void
@@ -370,23 +380,13 @@ private struct EditorToolSwitcher: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Group {
-            if #available(macOS 26.0, *) {
-                content
-                    .padding(5)
-                    .glassEffect(.regular, in: Capsule())
-            } else {
-                content
-                    .padding(5)
-                    .background(.regularMaterial, in: Capsule())
-            }
-        }
-        .offset(y: 2)
-        .animation(selectionAnimation, value: selectedTool)
+        content
+            .editorToolbarGroup()
+            .animation(selectionAnimation, value: selectedTool)
     }
 
     private var content: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 4) {
             ForEach(EditorTool.allCases, id: \.self) { tool in
                 EditorToolSwitcherButton(
                     tool: tool,
@@ -427,10 +427,9 @@ private struct EditorToolSwitcherButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: tool.symbolName)
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-                .frame(width: 36, height: 30)
+            tool.icon.view(size: 19)
+                .foregroundStyle(Color(nsColor: SnapUI.ink))
+                .frame(width: 30, height: 30)
                 .background {
                     if isSelected {
                         Capsule()
@@ -457,22 +456,12 @@ private struct EditorToolbarActionGroup: View {
     let actions: [EditorToolbarAction]
 
     var body: some View {
-        Group {
-            if #available(macOS 26.0, *) {
-                content
-                    .padding(5)
-                    .glassEffect(.regular, in: Capsule())
-            } else {
-                content
-                    .padding(5)
-                    .background(.regularMaterial, in: Capsule())
-            }
-        }
-        .offset(y: 2)
+        content
+            .editorToolbarGroup()
     }
 
     private var content: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             ForEach(actions) { action in
                 EditorToolbarActionButton(action: action)
             }
@@ -483,7 +472,7 @@ private struct EditorToolbarActionGroup: View {
 private struct EditorToolbarAction: Identifiable {
     let id: String
     let title: String
-    let symbolName: String
+    let icon: SnapIcon
     var isEnabled: Bool = true
     let perform: () -> Void
 }
@@ -498,12 +487,13 @@ private struct EditorToolbarActionButton: View {
 
     var body: some View {
         Button(action: action.perform) {
-            Image(systemName: action.symbolName)
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(Color.primary)
+            action.icon.view(size: 19)
+                .foregroundStyle(Color(nsColor: action.icon == .copy ? SnapUI.onAction : SnapUI.ink))
                 .frame(width: 30, height: 30)
                 .background {
-                    if isHovering {
+                    if action.icon == .copy {
+                        Circle().fill(Color(nsColor: SnapUI.action).opacity(isHovering ? 0.8 : 1))
+                    } else if isHovering {
                         Capsule()
                             .fill(Color.primary.opacity(hoverFillOpacity))
                     }
@@ -602,7 +592,7 @@ private final class ScreenshotEditorViewController: NSViewController, NSToolbarD
     override func loadView() {
         view = NSView()
         view.wantsLayer = true
-        view.layer?.backgroundColor = NSColor(calibratedWhite: 0.97, alpha: 1).cgColor
+        view.layer?.backgroundColor = NSColor.clear.cgColor
 
         let scrollView = EditorScrollView()
         let clipView = EditorCheckerboardClipView()
@@ -728,10 +718,9 @@ private final class ScreenshotEditorViewController: NSViewController, NSToolbarD
         toolbarItemIdentifiers = [
             EditorToolbarItemID.brand,
             EditorToolbarItemID.primaryActions,
-            .space
-        ] + [
+            .flexibleSpace,
             EditorToolbarItemID.tools,
-            .space,
+            .flexibleSpace,
             EditorToolbarItemID.colorAndSize,
             EditorToolbarItemID.historyActions
         ]
@@ -759,7 +748,7 @@ private final class ScreenshotEditorViewController: NSViewController, NSToolbarD
         sizeSlider.numberOfTickMarks = 6
         sizeSlider.widthAnchor.constraint(equalToConstant: 92).isActive = true
         sizeLabel.alignment = .right
-        sizeLabel.widthAnchor.constraint(equalToConstant: 42).isActive = true
+        sizeLabel.widthAnchor.constraint(equalToConstant: 34).isActive = true
         zoomLabel.alignment = .center
     }
 
@@ -788,6 +777,7 @@ private final class ScreenshotEditorViewController: NSViewController, NSToolbarD
             stack.orientation = .horizontal
             stack.alignment = .centerY
             stack.spacing = EditorToolbarMetrics.itemSpacing
+            stack.edgeInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 10)
             return viewToolbarItem(identifier: itemIdentifier, label: "Style", view: stack)
         case EditorToolbarItemID.historyActions:
             return viewToolbarItem(identifier: itemIdentifier, label: "Undo and Redo", view: historyActionGroupView())
@@ -825,13 +815,13 @@ private final class ScreenshotEditorViewController: NSViewController, NSToolbarD
 
     private func primaryActionGroup(ocrEnabled: Bool) -> EditorToolbarActionGroup {
         EditorToolbarActionGroup(actions: [
-            EditorToolbarAction(id: "ocr", title: "OCR", symbolName: "text.viewfinder", isEnabled: ocrEnabled) { [weak self] in
+            EditorToolbarAction(id: "ocr", title: "OCR", icon: .ocr, isEnabled: ocrEnabled) { [weak self] in
                 self?.recognizeText()
             },
-            EditorToolbarAction(id: "copy", title: "Copy", symbolName: "doc.on.doc") { [weak self] in
+            EditorToolbarAction(id: "copy", title: "Copy", icon: .copy) { [weak self] in
                 self?.copyImage()
             },
-            EditorToolbarAction(id: "save", title: "Save", symbolName: "square.and.arrow.down") { [weak self] in
+            EditorToolbarAction(id: "save", title: "Save", icon: .save) { [weak self] in
                 self?.saveImage()
             }
         ])
@@ -839,10 +829,10 @@ private final class ScreenshotEditorViewController: NSViewController, NSToolbarD
 
     private func historyActionGroupView() -> NSView {
         NSHostingView(rootView: EditorToolbarActionGroup(actions: [
-            EditorToolbarAction(id: "undo", title: "Undo", symbolName: "arrow.uturn.backward") { [weak self] in
+            EditorToolbarAction(id: "undo", title: "Undo", icon: .undo) { [weak self] in
                 self?.undo()
             },
-            EditorToolbarAction(id: "redo", title: "Redo", symbolName: "arrow.uturn.forward") { [weak self] in
+            EditorToolbarAction(id: "redo", title: "Redo", icon: .redo) { [weak self] in
                 self?.redo()
             }
         ]))
@@ -1229,10 +1219,11 @@ private final class ArrowPropertyBar: NSVisualEffectView {
         blendingMode = .withinWindow
         state = .active
         wantsLayer = true
-        layer?.cornerRadius = 12
+        layer?.cornerRadius = 16
+        layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
-        layer?.borderWidth = 0.5
-        layer?.borderColor = NSColor.separatorColor.cgColor
+        layer?.borderWidth = 0.75
+        layer?.borderColor = SnapUI.hairline.cgColor
         build()
     }
 
@@ -1349,10 +1340,11 @@ private final class TextPropertyBar: NSVisualEffectView {
         blendingMode = .withinWindow
         state = .active
         wantsLayer = true
-        layer?.cornerRadius = 12
+        layer?.cornerRadius = 16
+        layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
-        layer?.borderWidth = 0.5
-        layer?.borderColor = NSColor.separatorColor.cgColor
+        layer?.borderWidth = 0.75
+        layer?.borderColor = SnapUI.hairline.cgColor
         build()
     }
 
@@ -1389,7 +1381,7 @@ private final class TextPropertyBar: NSVisualEffectView {
         stack.addArrangedSubview(sizeSlider)
         sizeLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
         sizeLabel.alignment = .right
-        sizeLabel.widthAnchor.constraint(equalToConstant: 42).isActive = true
+        sizeLabel.widthAnchor.constraint(equalToConstant: 34).isActive = true
         stack.addArrangedSubview(sizeLabel)
         stack.addArrangedSubview(separator())
 
@@ -1472,10 +1464,11 @@ private final class ShapePropertyBar: NSVisualEffectView {
         blendingMode = .withinWindow
         state = .active
         wantsLayer = true
-        layer?.cornerRadius = 12
+        layer?.cornerRadius = 16
+        layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
-        layer?.borderWidth = 0.5
-        layer?.borderColor = NSColor.separatorColor.cgColor
+        layer?.borderWidth = 0.75
+        layer?.borderColor = SnapUI.hairline.cgColor
         build()
     }
 
@@ -1612,8 +1605,8 @@ private func drawEditorCheckerboard(in rect: CGRect) {
     let maxColumn = Int(ceil(rect.maxX / cellSize))
     let minRow = Int(floor(rect.minY / cellSize))
     let maxRow = Int(ceil(rect.maxY / cellSize))
-    let light = NSColor(calibratedWhite: 0.96, alpha: 1)
-    let dark = NSColor(calibratedWhite: 0.90, alpha: 1)
+    let light = SnapUI.sidebar
+    let dark = SnapUI.ink.withAlphaComponent(0.055)
 
     // Paint the light base in one fill, then batch every dark cell into a
     // single path so the whole board costs two fills instead of one per cell.
@@ -1665,17 +1658,17 @@ private enum EditorTool: String, CaseIterable {
         }
     }
 
-    var symbolName: String {
+    var icon: SnapIcon {
         switch self {
-        case .select: return "cursorarrow"
-        case .arrow: return "arrow.up.right"
-        case .text: return "textformat"
-        case .rectangle: return "rectangle"
-        case .oval: return "oval"
-        case .line: return "line.diagonal"
-        case .highlighter: return "highlighter"
-        case .blur: return "checkerboard.rectangle"
-        case .crop: return "crop"
+        case .select: return .select
+        case .arrow: return .arrow
+        case .text: return .text
+        case .rectangle: return .rectangle
+        case .oval: return .oval
+        case .line: return .line
+        case .highlighter: return .highlight
+        case .blur: return .mosaic
+        case .crop: return .crop
         }
     }
 }
@@ -3267,10 +3260,7 @@ private final class ScreenshotEditorView: NSView, NSTextViewDelegate {
         NSColor.black.withAlphaComponent(0.45).setFill()
         overlay.fill()
 
-        let path = NSBezierPath(rect: rect)
-        NSColor.systemBlue.setStroke()
-        path.lineWidth = 2
-        path.stroke()
+        SnapUI.drawSelection(rect, scale: 1 / currentMagnification)
     }
 
     private func drawAnnotationShapeHandles(_ rect: CGRect) {

@@ -3,9 +3,22 @@ import Carbon
 
 @main
 struct QuickMarkupDeletionTests {
-    @MainActor static func main() {
+    @MainActor static func main() throws {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.accessory)
+        for icon in SnapIcon.allCases {
+            precondition(icon.image.isValid && icon.image.isTemplate, "Missing template: \(icon)")
+        }
+        for width in [CGFloat(480), 800] {
+            let bar = CGRect(origin: .zero, size: QuickMarkupBarSlot.size(availableWidth: width))
+            precondition(bar.width <= width)
+            for slot in QuickMarkupBarSlot.layout(in: bar) {
+                precondition(bar.contains(slot.rect))
+                precondition(slot.kind.isClickable == (slot.kind.icon != nil))
+                let center = CGPoint(x: slot.rect.midX, y: slot.rect.midY)
+                precondition(QuickMarkupBarSlot.slot(at: center, in: bar)?.kind == slot.kind)
+            }
+        }
         let screen = NSScreen.main!.frame
         let session = AreaSelectionSession(quickMarkupEnabled: true, screenSnapshot: nil,
             onScrollingCapture: { _, _, completion in completion(nil) }, onComplete: { _ in })
@@ -65,6 +78,47 @@ struct QuickMarkupDeletionTests {
         precondition(session.markupPropertyBarRect(in: screen)!.minY > upperBar.maxY)
         precondition(session.activeGlobalRect == CGRect(origin: screen.origin, size: CGSize(width: 640, height: 360)))
         print("Toolbar positioning passed: manual drag, live move, resize and property bar placement.")
+
+        if CommandLine.arguments.count > 1 {
+            let directory = URL(fileURLWithPath: CommandLine.arguments[1])
+            for (name, appearance, tool) in [("light", NSAppearance.Name.aqua, QuickMarkupBarSlot.Kind.arrow),
+                                              ("dark", .darkAqua, .text)] {
+                choose(tool)
+                precondition(session.isSelected(tool))
+                let region = upperBar.union(session.markupPropertyBarRect(in: screen)!).insetBy(dx: -20, dy: -20)
+                let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(region.width * 2),
+                    pixelsHigh: Int(region.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                    isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+                NSAppearance(named: appearance)!.performAsCurrentDrawingAppearance {
+                    NSGraphicsContext.saveGraphicsState()
+                    let context = NSGraphicsContext(bitmapImageRep: rep)!
+                    NSGraphicsContext.current = context
+                    context.cgContext.scaleBy(x: 2, y: 2)
+                    context.cgContext.translateBy(x: -region.minX, y: -region.minY)
+                    NSColor(white: 0.9, alpha: 1).setFill()
+                    region.fill()
+                    window.contentView!.draw(region)
+                    NSGraphicsContext.restoreGraphicsState()
+                }
+                // A missing or incorrectly tinted icon must fail even when its SVG decoded.
+                for slot in QuickMarkupBarSlot.layout(in: upperBar) where slot.kind.isClickable {
+                    let x = Int((slot.rect.midX - region.minX) * 2)
+                    let y = Int((region.maxY - slot.rect.midY) * 2)
+                    let expectDark = (name == "light") != (slot.kind == .done)
+                    var inkPixels = 0
+                    for dx in -19...19 {
+                        for dy in -19...19 {
+                            let color = rep.colorAt(x: x + dx, y: y + dy)!.usingColorSpace(.deviceRGB)!
+                            if expectDark ? color.greenComponent < 0.35 : color.greenComponent > 0.75 {
+                                inkPixels += 1
+                            }
+                        }
+                    }
+                    precondition(inkPixels > 40, "Missing contrast on \(slot.kind) in \(name) appearance")
+                }
+                try rep.representation(using: .png, properties: [:])!.write(to: directory.appendingPathComponent("toolbar-\(name).png"))
+            }
+        }
 
         let drawingTools: [(QuickMarkupBarSlot.Kind, OverlayMarkupTool)] = [
             (.arrow, .arrow), (.line, .line), (.rectangle, .rectangle),

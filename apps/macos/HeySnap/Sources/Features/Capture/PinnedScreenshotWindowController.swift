@@ -225,26 +225,12 @@ private final class PinnedScreenshotView: NSView {
 
     private func drawCloseButton() {
         let rect = closeButtonRect
-        let path = NSBezierPath(ovalIn: rect)
+        SnapUI.drawSurface(rect, radius: rect.height / 2, shadow: false)
         if isHoveringClose {
-            NSColor.systemRed.setFill()
-        } else {
-            NSColor.windowBackgroundColor.withAlphaComponent(0.92).setFill()
+            SnapUI.action.setFill()
+            NSBezierPath(ovalIn: rect).fill()
         }
-        path.fill()
-        (isHoveringClose ? NSColor.systemRed : NSColor.separatorColor.withAlphaComponent(0.55)).setStroke()
-        path.lineWidth = 1
-        path.stroke()
-
-        let markInset: CGFloat = 8.5
-        let mark = NSBezierPath()
-        mark.move(to: CGPoint(x: rect.minX + markInset, y: rect.minY + markInset))
-        mark.line(to: CGPoint(x: rect.maxX - markInset, y: rect.maxY - markInset))
-        mark.move(to: CGPoint(x: rect.maxX - markInset, y: rect.minY + markInset))
-        mark.line(to: CGPoint(x: rect.minX + markInset, y: rect.maxY - markInset))
-        mark.lineWidth = 1.8
-        (isHoveringClose ? NSColor.white : NSColor.labelColor).setStroke()
-        mark.stroke()
+        SnapIcon.cancel.draw(in: rect, size: 18, color: isHoveringClose ? SnapUI.onAction : SnapUI.ink)
     }
 
     private func resizeWindow(by factor: CGFloat) {

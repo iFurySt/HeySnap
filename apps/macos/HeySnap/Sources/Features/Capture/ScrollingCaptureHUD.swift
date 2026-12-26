@@ -6,7 +6,7 @@ final class ScrollingCaptureHUD {
     static let introduction = "请缓慢向上或向下滚动页面，或点击“自动滚动”，开始截图"
     let selection: CGRect
     let screen: CGRect
-    let button: NSButton
+    let button: ScrollingAutoScrollButton
     private let buttonWindow: NSPanel
     private let noticeWindow: NSPanel
     private let previewWindow: NSPanel
@@ -60,7 +60,7 @@ final class ScrollingCaptureHUD {
 
     func updateAutomatic(_ automatic: Bool, enabled: Bool) {
         button.title = automatic ? "停止滚动" : "自动滚动"
-        button.image = NSImage(systemSymbolName: automatic ? "pause.fill" : "arrow.down.circle.fill", accessibilityDescription: button.title)
+        button.icon = automatic ? .pause : .down
         button.isEnabled = enabled
         button.needsDisplay = true
     }
@@ -115,7 +115,7 @@ private final class ScrollingNoticeView: NSView {
     var message = ""
     override func draw(_ dirtyRect: NSRect) {
         NSColor.black.withAlphaComponent(0.88).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
+        NSBezierPath(roundedRect: bounds, xRadius: 16, yRadius: 16).fill()
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
         (message as NSString).draw(in: bounds.insetBy(dx: 12, dy: 11), withAttributes: [
@@ -126,28 +126,23 @@ private final class ScrollingNoticeView: NSView {
 }
 
 @MainActor
-private final class ScrollingAutoScrollButton: NSButton {
+final class ScrollingAutoScrollButton: NSButton {
+    var icon: SnapIcon = .down {
+        didSet { image = icon.image }
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        let background = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 6, yRadius: 6)
-        NSColor.white.setFill()
-        background.fill()
-        NSColor(white: 0.8, alpha: 1).setStroke()
-        background.lineWidth = 1
-        background.stroke()
-        let color = NSColor(white: 0.18, alpha: isEnabled ? 1 : 0.45)
+        SnapUI.drawSurface(bounds.insetBy(dx: 1, dy: 1), radius: 15, shadow: false)
+        if isHighlighted {
+            SnapUI.selected.setFill()
+            NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 15, yRadius: 15).fill()
+        }
+        let color = SnapUI.ink.withAlphaComponent(isEnabled ? 1 : 0.45)
         let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: color]
         let text = title as NSString
         let size = text.size(withAttributes: attributes)
         let left = (bounds.width - size.width - 21) / 2
-        if let image {
-            let tinted = NSImage(size: CGSize(width: 14, height: 14))
-            tinted.lockFocus()
-            image.draw(in: CGRect(x: 0, y: 0, width: 14, height: 14))
-            color.setFill()
-            CGRect(x: 0, y: 0, width: 14, height: 14).fill(using: .sourceIn)
-            tinted.unlockFocus()
-            tinted.draw(in: CGRect(x: left, y: bounds.midY - 7, width: 14, height: 14))
-        }
+        icon.draw(in: CGRect(x: left, y: bounds.midY - 8, width: 16, height: 16), size: 16, color: color)
         text.draw(at: CGPoint(x: left + 21, y: bounds.midY - size.height / 2), withAttributes: attributes)
     }
 }
