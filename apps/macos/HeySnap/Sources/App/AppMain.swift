@@ -17,6 +17,8 @@ struct HeySnapApp: App {
                 updateController: appDelegate.updateController
             )
             .frame(minWidth: 460, minHeight: 340)
+            .onAppear { appDelegate.preferencesDidAppear(openWindow: openWindow) }
+            .onDisappear { appDelegate.preferencesDidClose() }
         }
         .defaultSize(width: 780, height: 520)
         .defaultLaunchBehavior(.presented)
@@ -24,7 +26,6 @@ struct HeySnapApp: App {
         .commands {
             CommandGroup(replacing: .appSettings) {
                 Button("Settings...") {
-                    openWindow(id: HeySnapWindowID.main)
                     appDelegate.showPreferencesWindow()
                 }
                 .keyboardShortcut(",", modifiers: .command)
@@ -51,6 +52,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         logError: AppLogger.error
     )
     private let areaSelectionController = AreaSelectionController()
+    private var openWindow: OpenWindowAction?
+    private var preferencesOpen = false
     private var editorWindowControllers: [ScreenshotEditorWindowController] = []
     private var pinnedWindowControllers: [PinnedScreenshotWindowController] = []
     private var isScrollingCaptureInProgress = false
@@ -64,6 +67,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self?.handleHotKey(action)
     }
 
+    #if HEYSNAP_DOCK_TEST
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Task { await runDockTests() }
+    }
+    #else
     func applicationWillFinishLaunching(_ notification: Notification) {
         enforceSingleRunningInstance()
     }
@@ -77,6 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         registerHotKey()
     }
+    #endif
 
     func applicationDidBecomeActive(_ notification: Notification) {
         screenshotService.refreshPermissionStatus()
@@ -86,9 +95,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // A pin can be visible even when all regular windows have closed.
+        guard sender.activationPolicy() == .accessory else { return true }
+        showPreferencesWindow()
+        return false
+    }
+
+    func preferencesDidAppear(openWindow: OpenWindowAction) {
+        self.openWindow = openWindow
+        preferencesOpen = true
+        updateDockPresence()
+    }
+
+    func preferencesDidClose() {
+        preferencesOpen = false
+        updateDockPresence()
+    }
+
+    private func updateDockPresence() {
+        let policy: NSApplication.ActivationPolicy = preferencesOpen || !editorWindowControllers.isEmpty
+            ? .regular : .accessory
+        if NSApp.activationPolicy() != policy {
+            NSApp.setActivationPolicy(policy)
+        }
+    }
+
     func showPreferencesWindow() {
-        NSApp.activate(ignoringOtherApps: true)
-        focusPreferencesWindow()
+        if NSApp.activationPolicy() == .accessory {
+            NSApp.setActivationPolicy(.regular)
+        }
+        openWindow?(id: HeySnapWindowID.main)
+        // Let AppKit finish switching policies before requesting keyboard focus.
+        DispatchQueue.main.async {
+            NSApp.activate(ignoringOtherApps: true)
+            NSApp.windows.first { $0.identifier?.rawValue == HeySnapWindowID.main && $0.isVisible }?
+                .makeKeyAndOrderFront(nil)
+        }
     }
 
     private func enforceSingleRunningInstance() {
@@ -144,22 +187,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         AppLogger.info("Another HeySnap instance is already running; activating existing instance.")
         existingApplication.activate(options: [.activateAllWindows])
-    }
-
-    private func focusPreferencesWindow(attemptsRemaining: Int = 8) {
-        if let window = NSApp.windows.first(where: { $0.title == "HeySnap" }) {
-            window.makeKeyAndOrderFront(self)
-            return
-        }
-
-        guard attemptsRemaining > 0 else {
-            AppLogger.error("Could not focus preferences window after Command+, request.")
-            return
-        }
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-            self?.focusPreferencesWindow(attemptsRemaining: attemptsRemaining - 1)
-        }
     }
 
     private func registerHotKey() {
@@ -294,7 +321,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func openEditor(with capture: CapturedScreenshot) {
+    func openEditor(with capture: CapturedScreenshot) {
         let controller = ScreenshotEditorWindowController(
             image: capture.image,
             sourceScaleFactor: capture.scaleFactor,
@@ -302,8 +329,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         controller.onClose = { [weak self] closedController in
             self?.editorWindowControllers.removeAll { $0 === closedController }
+            self?.updateDockPresence()
         }
         editorWindowControllers.append(controller)
+        updateDockPresence()
         controller.showWindow(self)
         controller.window?.makeKeyAndOrderFront(self)
         NSApp.activate(ignoringOtherApps: true)

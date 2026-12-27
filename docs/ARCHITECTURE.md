@@ -12,7 +12,8 @@
 
 ## 当前 macOS 边界
 
-- `apps/macos/HeySnap/Sources/App/`：SwiftUI App 入口和 `AppDelegate` 生命周期钩子。`AppDelegate` 只编排设置、热键、截图服务和更新控制器，并在启动早期做单实例保护：若同 bundle identifier 已有实例运行，新进程会激活已有实例后退出，避免重复注册热键和打开多个 Preference 窗口。应用级 Settings 菜单绑定 `Command+,`，会从任意活动窗口重新打开并聚焦主设置窗口。
+- `apps/macos/HeySnap/Sources/App/`：SwiftUI App 入口和 `AppDelegate` 生命周期钩子。`AppDelegate` 只编排设置、热键、截图服务和更新控制器，并在启动早期做单实例保护：若同 bundle identifier 已有实例运行，新进程会激活已有实例后退出，避免重复注册热键和打开多个 Preference 窗口。应用级 Settings 菜单绑定 `Command+,`，与后台重新打开应用共用主设置窗口的打开和聚焦逻辑。
+- Dock 图标由设置窗口与编辑器共同决定。两者全部关闭时，`AppDelegate` 将激活策略切换到 `.accessory`，保留进程和全局热键。重新打开设置或新建编辑器时恢复 `.regular`。最小化不算关闭，贴图、框选和滚动浮层不参与判断。`scripts/test-macos-dock.sh --interactive` 使用独立应用包验证关窗、最小化、保留贴图、重新打开和多个编辑器的行为。测试会切换键盘焦点，只在空闲的测试桌面运行。
 - `apps/macos/HeySnap/Sources/Features/Design/`：AppKit 和 SwiftUI 共用的中性色、选区边框和图标。构建时将 `Resources/Icons/` 及许可复制到 bundle，`SnapIcon` 从本地按需加载、缓存 SVG 模板。界面资源仅属于应用层。
 - `apps/macos/HeySnap/Sources/Features/Preferences/`：Preference 界面，侧边栏固定为 `General`、`HotKeys`、`About`；窗口最小尺寸策略（侧边栏收起 520 / 展开 684，收窄自动折叠、展开自动加宽）由其中的 `MainWindowSizingConfigurator` 维护。
 - `apps/macos/HeySnap/Sources/Infrastructure/Settings/`：本地 `UserDefaults` 设置，包含截图后行为（自动保存 / 打开快速标注条 / 打开编辑器）、截图保存目录、截图保存格式、保存时是否把 Retina 截图缩到 1x、窗口截图背景和可自定义的快捷键；快捷键可清除（禁用），清除以 sentinel 值持久化，变更通过 `onShortcutsChange` 回调触发重新注册。

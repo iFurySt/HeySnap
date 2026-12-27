@@ -8,6 +8,11 @@ HeySnap 当前的界面由 `apps/macos/HeySnap/` 下的原生 macOS SwiftUI Pref
 - 主操作用黑白反色圆钮，工具用单色轮廓，悬停用浅底，选中用更深的底色。主栏和编辑器共用标注、OCR 与保存图标。用户的标注颜色不随控件主题切换。
 - 框选与编辑器裁切使用黑白双线，保证明暗图片上的边缘可辨认。贴图关闭按钮、滚动截图启动和停止按钮也使用共用的动态颜色和图标。
 
+## macOS 窗口与 Dock
+
+- 设置或编辑器窗口打开时保留 Dock 图标，最小化也保留。关闭最后一个此类窗口后，应用在后台继续响应全局热键，贴图和截图浮层不占 Dock 位置。
+- 从 Finder 或 Spotlight 再次打开 HeySnap 可恢复设置窗口。打开编辑器也会恢复 Dock 图标。应用在前台时按 `⌘Q` 完全退出。
+
 ## macOS Preference
 
 - 原生 NavigationSplitView 侧栏固定为 `General`、`HotKeys`、`About`。品牌左对齐，当前页使用圆角灰底，保留选中语义和方向键切换。
